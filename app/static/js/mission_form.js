@@ -87,8 +87,9 @@ function defaultVehicleValue() {
 
 // Valeurs du menu véhicule qui ne désignent pas un véhicule : une pause et
 // un relais ne roulent pas, et « Appliquer à toutes les lignes » les laisse
-// tels quels. La valeur vide, elle, ne veut dire que « pas encore choisi »
-// — une ligne qu'on vient d'ajouter, justement à remplir.
+// tels quels quand il pose un véhicule. La valeur vide, elle, ne veut dire
+// que « pas encore choisi » — une ligne qu'on vient d'ajouter, justement à
+// remplir.
 const NON_DRIVING_VEHICLES = ["pause", "relais"];
 
 // Bascule « prix affiché / masqué » du formulaire. Le bouton ne fait que
@@ -120,16 +121,17 @@ function initPriceVisibility() {
   render();
 }
 
+// Un véhicule ne remplace ni une pause ni un relais. « — Choisir — », lui,
+// remet toutes les lignes à choisir, pauses et relais compris : chacune
+// perd sa liste de libellés de pause ou son chauffeur de relais, comme si
+// on l'avait changée à la main.
 function applyVehicleToAllLegs() {
   const v = defaultVehicleValue();
-  if (!v) {
-    alert("Choisissez d'abord un véhicule dans « Véhicule par défaut ».");
-    return;
-  }
   document.querySelectorAll('#legs-body select[name="leg_vehicle_id[]"]').forEach((sel) => {
-    if (NON_DRIVING_VEHICLES.includes(sel.value)) return;
+    if (v && NON_DRIVING_VEHICLES.includes(sel.value)) return;
     sel.value = v;
     toggleRelayDriver(sel);
+    togglePauseLabel(sel);
   });
 }
 
