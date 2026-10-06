@@ -214,7 +214,18 @@
             <td><input type="date" name="stop_date[]" value="{{ s.stop_date or mission.mission_date or '' }}"></td>
             <td><input type="text" name="stop_time[]" value="{{ s.stop_time or '' }}" placeholder="13:00" data-time></td>
             <td><input type="text" name="stop_city[]" value="{{ s.city or '' }}"></td>
-            <td><input type="text" name="stop_address[]" value="{{ s.address or '' }}"></td>
+            <td>
+              {# 📍 : point GPS posé sur une carte (stop_point.js), porté par le
+                 champ caché (« lat,lng »). Vide : l'adresse est cherchée
+                 comme d'habitude. #}
+              <div class="stop-address">
+                <input type="text" name="stop_address[]" value="{{ s.address or '' }}">
+                <button type="button" class="stop-point-btn" aria-label="Point GPS de l'arrêt"
+                        title="Poser le point GPS de l'arrêt sur une carte">📍</button>
+              </div>
+              <input type="hidden" name="stop_point[]"
+                     value="{{ (s.latitude ~ ',' ~ s.longitude) if (s.latitude is number and s.longitude is number) else '' }}">
+            </td>
             <td><input type="number" min="1" name="stop_passenger_count[]" value="{{ s.passenger_count or 1 }}"></td>
             <td class="row-actions">
               <button type="button" class="row-move row-up" title="Monter">&#9650;</button>
@@ -229,6 +240,11 @@
       <div class="hint" style="margin-top:8px;">Voyageurs : si tous convergent vers un seul arrêt
         (une ou plusieurs prises en charge pour une dépose, ou l'inverse), cet arrêt-là porte
         automatiquement la somme des autres et n'est pas saisissable.<br>
+        Adresse : les adresses prédéfinies (menu Adresses) passent en tête des suggestions.
+        Choisie, l'une d'elles remplit Ville et Adresse — un nom « Ville - Lieu » se coupe au « - » —
+        et, comme pour « Dépôt KENT », Google Maps, TomTom et Waze reçoivent ses coordonnées GPS.<br>
+        📍 : poser le point GPS de l'arrêt sur une carte. La Ville et l'Adresse deviennent un libellé
+        libre, qui n'est plus cherché : Google Maps, TomTom et Waze reçoivent le point.<br>
         Astuce : entrez d'abord la prise en charge puis les dépose (ou l'inverse), dans l'ordre chronologique — c'est ce qui alimente le tableau "Trajet" de l'OM ci-dessous via le bouton de génération.</div>
     </div>
 
@@ -373,7 +389,14 @@
       <td><input type="date" name="stop_date[]" value="{{ mission.mission_date or '' }}"></td>
       <td><input type="text" name="stop_time[]" placeholder="13:00" data-time></td>
       <td><input type="text" name="stop_city[]"></td>
-      <td><input type="text" name="stop_address[]"></td>
+      <td>
+        <div class="stop-address">
+          <input type="text" name="stop_address[]">
+          <button type="button" class="stop-point-btn" aria-label="Point GPS de l'arrêt"
+                  title="Poser le point GPS de l'arrêt sur une carte">📍</button>
+        </div>
+        <input type="hidden" name="stop_point[]" value="">
+      </td>
       <td><input type="number" min="1" name="stop_passenger_count[]" value="1"></td>
       <td class="row-actions">
               <button type="button" class="row-move row-up" title="Monter">&#9650;</button>
@@ -432,7 +455,14 @@
   {% endif %}
   {% from "missions/_return_dialog.html" import return_dialog %}
   {{ return_dialog() }}
+  {# Adresses prédéfinies : suggestions des arrêts, liens Maps et
+     estimations (lues par mission_form.js, maps_links.js, route_estimate.js). #}
+  {% include "_places.html" %}
   <script src="{{ url_for('static', filename='js/address_autocomplete.js') }}"></script>
+  {# Fenêtre du bouton 📍 des arrêts, et son script : après places.js et
+     l'autocomplétion, dont il se sert dès son chargement. #}
+  {% from "missions/_stop_point_dialog.html" import stop_point_dialog %}
+  {{ stop_point_dialog(google_maps_api_key) }}
   {# Estimation de durée d'un trajet, partagée avec la fiche (detail.html) :
      chargée avant mission_form.js, qui s'en sert au clic. #}
   <script src="{{ url_for('static', filename='js/route_estimate.js') }}"></script>

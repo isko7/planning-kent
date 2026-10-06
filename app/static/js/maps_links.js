@@ -15,11 +15,15 @@ window.KentMapsLinks = (function () {
     return (text || "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   }
 
-  // Même règle que routing.normalize_place() : « Dépôt KENT » n'est pas une
-  // adresse, il cède celle de l'entreprise ; et « VILLE, adresse » (l'ordre
-  // d'affichage de l'OM) repasse dans l'ordre naturel « adresse, VILLE ».
+  // Même règle que routing.maps_place() : une adresse prédéfinie (écran
+  // Adresses) cède ses coordonnées GPS ou à défaut son adresse (places.js) ;
+  // « Dépôt KENT » n'est pas une adresse, il cède celle de l'entreprise ; et
+  // « VILLE, adresse » (l'ordre d'affichage de l'OM) repasse dans l'ordre
+  // naturel « adresse, VILLE ».
   function normalizePlace(text, depotAddress) {
     const place = (text || "").trim();
+    const known = window.KentPlaces && KentPlaces.forUrl(place);
+    if (known) return known;
     if (fold(place) === DEPOT_FOLD) return depotAddress || place;
     const cut = place.indexOf(", ");
     return cut > 0 ? `${place.slice(cut + 2)}, ${place.slice(0, cut)}` : place;

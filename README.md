@@ -109,6 +109,43 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   telle mission est cochée (en nommant lesquelles).
   Chaque agence part indépendamment — l'échec de l'une n'empêche pas les
   autres, et seules les missions réellement envoyées sont marquées.
+- **Adresses prédéfinies** (menu *Adresses*, administrateurs) : des lieux
+  nommés — une gare, un terminal d'aéroport, un lycée — avec leur adresse,
+  cherchée comme ailleurs (Google Maps ou Base Adresse Nationale), et leurs
+  **coordonnées GPS** : posées par le choix de l'adresse, ajustables sur une
+  carte (un clic, ou le repère glissé jusqu'à l'entrée du parking), ou
+  collées depuis Google Maps. Un nom d'adresse s'utilise **comme « Dépôt
+  KENT »** : dans les arrêts d'un ordre de mission et dans les champs du Plan
+  de Ramassage (itinéraire, navettes, destination), les adresses prédéfinies
+  passent **en tête des suggestions** et s'écrivent par leur nom. Dans un
+  arrêt d'ordre de mission, le nom se répartit entre Ville et Adresse : un
+  nom **« Ville - Lieu »** se coupe à son « - » (« Paris - Gare de Lyon »
+  donne Paris en Ville, Gare de Lyon en Adresse) ; un autre nom va en
+  Adresse, avec la commune de son adresse en Ville. Les trajets générés
+  reprennent « Ville, Lieu », et « Créer OM » depuis le Plan de Ramassage
+  répartit les noms de la même façon. Au moment de parler à **Google Maps,
+  TomTom ou Waze** (liens d'itinéraire, estimations de durée, emails au
+  chauffeur, calculs du Plan de Ramassage), le nom cède la place aux
+  **coordonnées GPS** — le point exact, sans recherche — ou à défaut à
+  l'adresse. La règle est la même côté serveur (`app/places.py`, utilisé
+  par `routing.py`) et dans le navigateur (`static/js/places.js`). Une
+  adresse nommée « Dépôt KENT » remplace celle de l'entreprise pour le
+  dépôt. Renommer une adresse détache les trajets déjà saisis avec l'ancien
+  nom : ils redeviennent une adresse ordinaire.
+- **Point GPS d'un arrêt** (formulaire d'OM) : le bouton 📍 d'un arrêt ouvre
+  une carte où l'on pose le point exact d'un clic — ou en glissant le
+  repère, ou en collant des coordonnées ; une recherche y déplace la carte
+  sans toucher au libellé. La Ville et l'Adresse déjà saisies sont gardées
+  telles quelles : elles deviennent un **libellé libre**, imprimé sur le BC
+  et dans les trajets, que plus rien ne cherche chez Google ou à la BAN (la
+  ligne ne propose plus de suggestions). Le point est enregistré avec
+  l'arrêt (`mission_stops.latitude` / `longitude`), recopié par la
+  duplication et le retour, et c'est lui que reçoivent **Google Maps, TomTom
+  et Waze** pour tout trajet qui cite l'arrêt (« Ville, Adresse », ou
+  l'adresse seule) : liens et itinéraire de la fiche, estimations et
+  kilomètres du formulaire, emails au chauffeur. Il passe avant une adresse
+  prédéfinie de même nom. Sur la fiche, un 📍 à côté de l'arrêt ouvre ce
+  point dans Google Maps.
 - **Ordres de mission** : un formulaire unique avec les **arrêts du Billet
   Collectif** (prises en charge / déposes, adresses, horaires, voyageurs) et
   les **trajets de l'Ordre de Mission** (début / fin / véhicule / trajet),
@@ -270,13 +307,16 @@ templates      gabarits OM/BC (type, html, version, actif)
 missions       un ordre de mission (chauffeur, date, motif, client, statut,
                archived_at : rangée dans l'onglet « Missions archivées »)
 mission_legs   lignes du tableau « Mission » de l'OM
-mission_stops  lignes du tableau du BC
+mission_stops  lignes du tableau du BC (+ latitude / longitude : point GPS
+               posé sur la carte, qui remplace le libellé pour les itinéraires)
 attachments    fichiers joints (contenu binaire + position d'insertion)
 email_log      historique des envois (+ message_id : l'en-tête posé à
                l'envoi, pour répondre dans le fil — voir email_service.py)
 mission_links  missions liées (chaque lien écrit dans les deux sens)
 partners       agences d'intérim : coordonnées + modèle d'email de l'envoi
                groupé. Rattachées au personnel par crew.partner_id
+addresses      adresses prédéfinies : nom (utilisé comme « Dépôt KENT »),
+               adresse, coordonnées GPS (latitude / longitude, facultatives)
 ```
 
 Détail complet dans `app/db.py` (`SCHEMA_STATEMENTS`). Les bases déjà en
@@ -504,6 +544,8 @@ app/
   routing.py           géocodage (BAN / TomTom), estimation de durée,
                        liens Google Maps / Waze d'un itinéraire,
                        ordre de passage le plus court (Plan de Ramassage)
+  places.py            adresses prédéfinies : nom de lieu -> coordonnées
+                       GPS ou adresse (pour routing.py et le navigateur)
   utils.py             formats de date/heure en français
   routes/              blueprints Flask
   templates/           pages Jinja2 (interface web)

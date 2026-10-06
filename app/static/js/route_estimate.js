@@ -54,10 +54,15 @@ window.KentRouteEstimate = (function () {
     return (text || "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   }
 
-  // Même règle que routing.normalize_place() côté serveur : « Dépôt KENT »
-  // n'est pas une adresse géocodable, on lui substitue celle de l'entreprise.
+  // Même règle que routing.normalize_place() côté serveur : une adresse
+  // prédéfinie (écran Adresses) cède ses coordonnées GPS — un point que
+  // Google prend tel quel — ou à défaut son adresse (places.js) ; « Dépôt
+  // KENT » n'est pas une adresse géocodable, on lui substitue celle de
+  // l'entreprise.
   function normalizeForGoogle(place, depotAddress) {
     const text = (place || "").trim();
+    const known = window.KentPlaces && KentPlaces.forApi(text);
+    if (known) return known;
     return foldPlace(text) === DEPOT_FOLD ? (depotAddress || text) : text;
   }
 
@@ -73,10 +78,20 @@ window.KentRouteEstimate = (function () {
     return d > now ? { date: d, scheduled: true } : { date: now, scheduled: false };
   }
 
+  // Point GPS que le navigateur connaît pour un lieu (arrêt posé sur la
+  // carte, adresse prédéfinie), « lat,lng » — vide sinon. Il part avec le
+  // libellé : le serveur s'en sert tel quel au lieu de chercher le lieu.
+  function knownPoint(place) {
+    const point = window.KentPlaces && KentPlaces.point(place);
+    return point ? KentPlaces.formatPoint(point) : "";
+  }
+
   async function tomtom(req) {
     const body = new FormData();
     body.append("from", req.from);
     body.append("to", req.to);
+    body.append("from_point", knownPoint(req.from));
+    body.append("to_point", knownPoint(req.to));
     body.append("start_time", req.startTime || "");
     body.append("end_time", req.endTime || "");
     body.append("mission_date", req.missionDate || "");
@@ -176,5 +191,5 @@ window.KentRouteEstimate = (function () {
     return provider === "google" ? google_(req) : tomtom(req);
   }
 
-  return { ARROW, estimate, splitLabel, parseHHMM, formatDuration, addMinutes };
+  return { ARROW, estimate, splitLabel, parseHHMM, formatDuration, addMinutes, knownPoint };
 })();

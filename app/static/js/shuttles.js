@@ -9,7 +9,9 @@
 //
 // Les formats d'heure, de distance et de durée viennent de tours.js, chargé
 // juste avant sur la même page (parseTime, formatTime, formatKm,
-// formatDuration, googleAvailable).
+// formatDuration, googleAvailable), comme la traduction des noms de lieu
+// pour Google — « Dépôt KENT » et adresses prédéfinies (forGoogle,
+// forMapsUrl).
 (function () {
   const card = document.getElementById("shuttle-card");
   if (!card) return;
@@ -69,6 +71,7 @@
     if (address) row.querySelector(".shuttle-stop__address").value = address;
     if (pax) row.querySelector(".shuttle-stop__pax").value = pax;
     KentAddress.attach(row.querySelector(".shuttle-stop__address"), {
+      places: true,
       provider: () => document.getElementById("tour-page").dataset.addressProvider,
       onPick: (item) => {
         row.querySelector(".shuttle-stop__address").value = item.label;
@@ -117,9 +120,9 @@
     return new Promise((resolve, reject) => {
       const service = new google.maps.DirectionsService();
       service.route({
-        origin: addresses[0],
-        destination: destination.value.trim(),
-        waypoints: addresses.slice(1).map((address) => ({ location: address, stopover: true })),
+        origin: forGoogle(addresses[0]),
+        destination: forGoogle(destination.value.trim()),
+        waypoints: addresses.slice(1).map((address) => ({ location: forGoogle(address), stopover: true })),
         optimizeWaypoints: false,
         travelMode: google.maps.TravelMode.DRIVING,
         region: "fr",
@@ -174,9 +177,9 @@
   function mapsUrl(addresses) {
     const params = new URLSearchParams({
       api: "1", travelmode: "driving",
-      origin: addresses[0], destination: destination.value.trim(),
+      origin: forMapsUrl(addresses[0]), destination: forMapsUrl(destination.value.trim()),
     });
-    const waypoints = addresses.slice(1, 10);
+    const waypoints = addresses.slice(1, 10).map(forMapsUrl);
     if (waypoints.length) params.set("waypoints", waypoints.join("|"));
     return "https://www.google.com/maps/dir/?" + params.toString();
   }
@@ -413,6 +416,7 @@
   // ------------------------------------------------------------------ init
   restore();
   KentAddress.attach(destination, {
+    places: true,
     provider: () => document.getElementById("tour-page").dataset.addressProvider,
     onPick: (item) => { destination.value = item.label; save(); },
   });

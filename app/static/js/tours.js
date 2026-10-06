@@ -99,10 +99,12 @@ function initRouteProvider() {
 }
 
 // Itinéraire TomTom d'une liste d'adresses, dans l'ordre : étapes (km,
-// durée) et tracé, calculés par le serveur.
+// durée) et tracé, calculés par le serveur. Les adresses partent telles
+// qu'elles sont saisies : le serveur traduit lui-même « Dépôt KENT » et les
+// adresses prédéfinies (routing.geocode_address).
 async function requestTomTom(stops) {
   const body = new FormData();
-  stops.map(forGoogle).forEach((address) => body.append("address", address));
+  stops.forEach((address) => body.append("address", address));
   const resp = await fetch(page.dataset.routeUrl, { method: "POST", body });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data.ok) {
@@ -473,12 +475,27 @@ function drawStraightRoute(points) {
 // « Dépôt KENT » est un libellé interne, hérité des trajets de l'ordre de
 // mission : Google ne le connaît pas et refuserait tout l'itinéraire
 // (NOT_FOUND). On lui substitue l'adresse de l'entreprise, comme le fait le
-// serveur (app/routing.py:normalize_place).
+// serveur (app/routing.py:normalize_place). Le nom d'une adresse prédéfinie
+// (écran Adresses) est dans le même cas : Google reçoit ses coordonnées GPS,
+// ou à défaut son adresse (places.js).
 const DEPOT_FOLD = "depot kent";
 
-function forGoogle(address) {
+function depotOr(address) {
   const folded = address.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   return folded === DEPOT_FOLD ? (page.dataset.depotAddress || address) : address;
+}
+
+// Un arrêt pour l'API Directions : un point { lat, lng }, que Google prend
+// tel quel, ou un texte qu'il cherchera.
+function forGoogle(address) {
+  const known = window.KentPlaces && KentPlaces.forApi(address);
+  return known || depotOr(address);
+}
+
+// Le même arrêt dans un lien Google Maps : du texte, coordonnées comprises.
+function forMapsUrl(address) {
+  const known = window.KentPlaces && KentPlaces.forUrl(address);
+  return known || depotOr(address);
 }
 
 // Itinéraire Google pour les adresses données, dans l'ordre reçu. Avec
@@ -684,7 +701,7 @@ function onAddressChanged() {
 // -------------------------------------------------------- liens et copie
 function updateMapsLink() {
   const link = mapsLink;
-  const points = addresses().map(forGoogle);
+  const points = addresses().map(forMapsUrl);
   const params = new URLSearchParams({
     api: "1",
     travelmode: "driving",
@@ -782,11 +799,13 @@ function startDrag(grip, event) {
 
 // ----------------------------------------------- autocomplétion d'adresse
 // Même recherche que la fiche client (address_autocomplete.js) : Google
-// Places ou Base Adresse Nationale, selon le réglage global. Ici seul le
-// libellé complet sert — une ligne, une adresse.
+// Places ou Base Adresse Nationale, selon le réglage global, précédées des
+// adresses prédéfinies (écran Adresses), qui s'écrivent par leur nom. Ici
+// seul le libellé complet sert — une ligne, une adresse.
 function attachSuggestions(row) {
   const input = row.querySelector(".tour-stop__address");
   KentAddress.attach(input, {
+    places: true,
     provider: () => page.dataset.addressProvider,
     onPick: (item) => {
       input.value = item.label;

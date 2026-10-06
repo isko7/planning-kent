@@ -1,4 +1,5 @@
-// Autocomplétion d'adresse partagée (écrans Clients et Plan de Ramassage).
+// Autocomplétion d'adresse partagée (écrans Clients, Adresses et Plan de
+// Ramassage).
 //
 // Deux fournisseurs, choisis par le réglage global « Recherche d'adresse »
 // (écran Ordre de mission), que la page transmet en `provider` :
@@ -7,7 +8,13 @@
 //   n'est demandé (Place Details) que sur le choix de l'utilisateur, et
 //   seulement si l'appelant en a besoin.
 // - "gouv" (ou repli si Google n'est pas chargé) : Base Adresse Nationale,
-//   gratuite et sans clé, qui rend d'emblée voie, code postal et commune.
+//   gratuite et sans clé, qui rend d'emblée voie, code postal, commune et
+//   position.
+//
+// Avec l'option `places`, les adresses prédéfinies (écran Adresses, voir
+// places.js) passent en tête des suggestions : choisie, l'une d'elles rend
+// son nom comme libellé, que le champ reçoit comme il recevrait « Dépôt
+// KENT ». Les champs d'adresse postale (fiche client) s'en passent.
 //
 // Le formulaire d'ordre de mission garde sa propre copie (mission_form.js) :
 // elle est liée à ses lignes d'arrêts et à la lecture des plans (stops_ocr.js).
@@ -30,13 +37,14 @@ window.KentAddress = (function () {
     });
   }
 
-  // Détail d'un lieu Google : voie, code postal et commune séparés. Un appel
-  // par adresse retenue, jamais par frappe au clavier.
+  // Détail d'un lieu Google : voie, code postal et commune séparés, nom du
+  // lieu (celui d'un aéroport, d'une gare) et position. Un appel par adresse
+  // retenue, jamais par frappe au clavier.
   function placeDetails(placeId) {
     return new Promise((resolve) => {
       if (!placesService) placesService = new google.maps.places.PlacesService(document.createElement("div"));
       placesService.getDetails(
-        { placeId, fields: ["address_components", "formatted_address"], language: "fr" },
+        { placeId, fields: ["address_components", "formatted_address", "geometry", "name"], language: "fr" },
         (place, status) => {
           if (status !== "OK" || !place) { resolve(null); return; }
           const part = (type) => {
@@ -45,20 +53,25 @@ window.KentAddress = (function () {
           };
           const number = part("street_number");
           const route = part("route");
+          const location = place.geometry && place.geometry.location;
           resolve({
             street: [number, route].filter(Boolean).join(" ") || part("premise") || place.name || "",
             postcode: part("postal_code"),
             city: part("locality") || part("administrative_area_level_2") || "",
             label: place.formatted_address || "",
+            name: place.name || "",
+            lat: location ? location.lat() : null,
+            lng: location ? location.lng() : null,
           });
         }
       );
     });
   }
 
-  // Liste uniforme : { label, street, postcode, city, details() }.
-  // `details()` complète voie / code postal / commune quand le fournisseur
-  // ne les donne pas d'avance (Google) ; il rend l'item tel quel sinon.
+  // Liste uniforme : { label, street, postcode, city, lat, lng, details() }.
+  // `details()` complète voie / code postal / commune / position quand le
+  // fournisseur ne les donne pas d'avance (Google) ; il rend l'item tel quel
+  // sinon.
   async function suggest(query, provider) {
     if (provider === "google" && googleReady()) {
       return (await predictions(query)).slice(0, 5).map((p) => {
@@ -68,6 +81,8 @@ window.KentAddress = (function () {
           street: parts.main_text || p.description,
           postcode: "",
           city: (parts.secondary_text || "").split(",")[0].trim(),
+          lat: null,
+          lng: null,
           details: async () => Object.assign({}, item, await placeDetails(p.place_id) || {}),
         };
         return item;
@@ -77,11 +92,14 @@ window.KentAddress = (function () {
       const resp = await fetch(BAN_URL + "?" + new URLSearchParams({ q: query, limit: "5" }));
       return ((await resp.json()).features || []).map((f) => {
         const props = f.properties;
+        const point = (f.geometry && f.geometry.coordinates) || [];  // [longitude, latitude]
         const item = {
           label: props.label,
           street: props.name || props.label,
           postcode: props.postcode || "",
           city: props.city || "",
+          lat: point.length === 2 ? point[1] : null,
+          lng: point.length === 2 ? point[0] : null,
           details: async () => item,
         };
         return item;
@@ -91,37 +109,86 @@ window.KentAddress = (function () {
     }
   }
 
+  // Une adresse prédéfinie sous la forme d'une suggestion : son nom tient
+  // lieu de libellé — c'est lui que le champ reçoit, comme « Dépôt KENT ».
+  function savedItem(place) {
+    const item = {
+      label: place.name,
+      street: place.name,
+      postcode: "",
+      city: place.city || "",
+      lat: place.lat,
+      lng: place.lng,
+      saved: place,
+      details: async () => item,
+    };
+    return item;
+  }
+
   function closeAll() {
     document.querySelectorAll(".addr-suggestions").forEach((box) => box.remove());
   }
 
+  // Une ligne de la boîte de suggestions. Une adresse prédéfinie montre son
+  // nom, et son adresse en dessous.
+  function suggestionLine(item, onPick) {
+    const line = document.createElement("div");
+    line.className = "addr-suggestion";
+    if (item.saved) {
+      line.classList.add("addr-suggestion--saved");
+      const name = document.createElement("strong");
+      name.textContent = item.label;
+      const where = document.createElement("span");
+      where.className = "addr-suggestion__detail";
+      where.textContent = item.saved.address;
+      line.append(name, where);
+    } else {
+      line.textContent = item.label;
+    }
+    // mousedown plutôt que click : se déclenche avant le blur du champ.
+    line.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      closeAll();
+      onPick(item);
+    });
+    return line;
+  }
+
   // Pose la boîte de suggestions sous `input` (son parent doit être en
   // position relative) et appelle `onPick` avec l'adresse choisie.
+  // `options.places` : proposer d'abord les adresses prédéfinies.
   function attach(input, options) {
     const provider = () => (typeof options.provider === "function" ? options.provider() : options.provider);
     let timer = null;
+    // Numéro de la dernière recherche : une réponse arrivée après une frappe
+    // plus récente — ou après un choix — n'est plus attendue, elle est ignorée.
+    let searches = 0;
+
+    function pick(item) {
+      searches++;
+      options.onPick(item);
+    }
 
     async function show() {
       const query = input.value.trim();
+      const search = ++searches;
       closeAll();
       if (query.length < 3) return;
-      const items = await suggest(query, provider());
-      if (!items.length || document.activeElement !== input) return;
       const box = document.createElement("div");
       box.className = "addr-suggestions";
-      items.forEach((item) => {
-        const line = document.createElement("div");
-        line.className = "addr-suggestion";
-        line.textContent = item.label;
-        // mousedown plutôt que click : se déclenche avant le blur du champ.
-        line.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          closeAll();
-          options.onPick(item);
+      // Les adresses prédéfinies sont dans la page : elles s'affichent tout
+      // de suite, la recherche du fournisseur les rejoint à son retour (une
+      // adresse prédéfinie choisie entre-temps l'annule, voir pick).
+      if (options.places && window.KentPlaces) {
+        KentPlaces.suggest(query).forEach((place) => {
+          box.appendChild(suggestionLine(savedItem(place), pick));
         });
-        box.appendChild(line);
-      });
-      input.parentNode.appendChild(box);
+      }
+      if (box.children.length) input.parentNode.appendChild(box);
+      const items = await suggest(query, provider());
+      if (search !== searches || document.activeElement !== input) return;
+      items.forEach((item) => box.appendChild(suggestionLine(item, pick)));
+      if (box.children.length && !box.parentNode) input.parentNode.appendChild(box);
     }
 
     input.addEventListener("input", () => {

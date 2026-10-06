@@ -253,7 +253,14 @@
           <td>{{ 'Prise en charge' if s.stop_type == 'prise_en_charge' else 'Dépose' }}</td>
           <td>{{ s.stop_date | fmt_date_short }}</td>
           <td>{{ s.stop_time | fmt_time }}</td>
-          <td>{{ s.address }}{{ ', ' ~ s.city if s.city }}</td>
+          <td>{{ s.address }}{{ ', ' ~ s.city if s.city }}
+            {%- if s.latitude is number and s.longitude is number %}
+            {# Point GPS posé sur la carte dans le formulaire : c'est lui que
+               reçoivent les itinéraires. #}
+            <a href="https://www.google.com/maps/search/?api=1&query={{ s.latitude }},{{ s.longitude }}"
+               target="_blank" rel="noopener" class="stop-point-link"
+               title="Point GPS de l'arrêt — ouvrir dans Google Maps" aria-label="Point GPS de l'arrêt">📍</a>
+            {%- endif %}</td>
           <td>{{ s.passenger_count }}</td>
         </tr>
         {% endfor %}
@@ -312,7 +319,9 @@
   {% if is_admin %}
   {# Estimation de durée de la colonne Trajet. L'API Google Maps n'est pas
      chargée ici : route_estimate.js l'appelle au premier clic sur « Maps »,
-     la fiche étant l'écran le plus ouvert de l'application. #}
+     la fiche étant l'écran le plus ouvert de l'application. Les adresses
+     prédéfinies lui disent quoi envoyer à Google à la place d'un nom. #}
+  {% include "_places.html" %}
   <script src="{{ url_for('static', filename='js/route_estimate.js') }}"></script>
   <script src="{{ url_for('static', filename='js/mission_itinerary.js') }}"></script>
   {% endif %}

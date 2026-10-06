@@ -1,0 +1,59 @@
+{# Fenêtre « Point GPS de l'arrêt » du formulaire d'ordre de mission, ouverte
+   par le bouton 📍 d'une ligne d'arrêt (static/js/stop_point.js).
+
+   On y pose le point d'un clic sur la carte (ou on colle des coordonnées),
+   et on garde ou on écrit le libellé : la Ville et l'Adresse déjà saisies
+   sur l'arrêt y sont reprises telles quelles. La recherche ne fait que
+   déplacer la carte — elle ne touche pas au libellé. Sans clé Google Maps,
+   pas de carte : les coordonnées se collent dans leur champ. #}
+{% macro stop_point_dialog(google_maps_api_key) %}
+<dialog class="point-dialog" id="stop-point-dialog" aria-labelledby="stop-point-title">
+  <form method="dialog" class="point-dialog__form">
+    <div class="point-dialog__head">
+      <h2 id="stop-point-title">Point GPS de l'arrêt</h2>
+      <button type="button" class="point-dialog__close" data-point-cancel aria-label="Fermer">&times;</button>
+    </div>
+    <div class="point-dialog__body">
+      <div class="form-grid">
+        <div class="field">
+          <label for="stop-point-city">Ville</label>
+          <input type="text" id="stop-point-city" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="stop-point-address">Libellé (colonne Adresse) *</label>
+          <input type="text" id="stop-point-address" autocomplete="off" placeholder="Parking car, entrée B…">
+        </div>
+      </div>
+      <p class="hint">Libellé libre : il s'imprime sur le Billet Collectif et dans les trajets, sans être
+        cherché nulle part. Google Maps, TomTom et Waze reçoivent le point GPS.</p>
+      {% if google_maps_api_key %}
+      <div class="field addr-field">
+        <input type="text" id="stop-point-search" autocomplete="off" spellcheck="false"
+               placeholder="Aller à une adresse, une ville… (déplace la carte, ne change pas le libellé)">
+      </div>
+      <div class="place-map point-dialog__map" id="stop-point-map"></div>
+      {% endif %}
+      <div class="field" style="margin-bottom:0;">
+        <label for="stop-point-coords">Coordonnées GPS</label>
+        <div class="coords-field">
+          <input type="text" id="stop-point-coords" autocomplete="off" spellcheck="false"
+                 placeholder="48.443854, 1.481780">
+          <a class="btn btn--ghost btn--sm" id="stop-point-check" target="_blank" rel="noopener" hidden
+             title="Ouvrir ce point dans Google Maps">↗ Voir sur Google Maps</a>
+        </div>
+        <div class="hint">
+          {%- if google_maps_api_key %}Un clic sur la carte pose le point, le repère se glisse pour l'ajuster.
+          {% else %}Carte indisponible (pas de clé Google Maps) : collez les coordonnées.
+          {% endif %}Latitude, longitude — copiées depuis Google Maps (clic droit sur la carte) acceptées.</div>
+      </div>
+      <p class="point-dialog__error" id="stop-point-error" role="alert" hidden></p>
+    </div>
+    <div class="point-dialog__foot">
+      <button type="button" class="btn btn--ghost point-dialog__remove" id="stop-point-remove">Retirer le point</button>
+      <button type="button" class="btn btn--secondary" data-point-cancel>Annuler</button>
+      <button type="submit" class="btn btn--primary">Valider</button>
+    </div>
+  </form>
+</dialog>
+<script src="{{ url_for('static', filename='js/stop_point.js') }}"></script>
+{% endmacro %}

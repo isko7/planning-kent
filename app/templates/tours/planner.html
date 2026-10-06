@@ -151,7 +151,9 @@
         </div>
         <div class="hint" style="margin-top:8px;">Choisissez de préférence l'adresse dans les
           suggestions : une adresse tapée à la main, sans son code postal, peut être comprise
-          ailleurs en France. Entrée passe à l'arrêt suivant.</div>
+          ailleurs en France. Les adresses prédéfinies (menu Adresses) y passent en tête et
+          s'écrivent par leur nom, comme « Dépôt KENT » : Google Maps et TomTom reçoivent leurs
+          coordonnées GPS. Entrée passe à l'arrêt suivant.</div>
 
         {# Le calcul et les actions qu'il ouvre dans la même rangée : « Ouvrir
            dans Google Maps » et « Copier la liste » n'apparaissent qu'une fois
@@ -218,6 +220,7 @@
      l'autocomplétion et l'itinéraire routier doivent trouver google.maps prêt. #}
   <script src="https://maps.googleapis.com/maps/api/js?key={{ google_maps_api_key }}&libraries=places&language=fr&region=FR"></script>
   {% endif %}
+  {% include "_places.html" %}
   <script src="{{ url_for('static', filename='js/address_autocomplete.js') }}"></script>
   <script src="{{ url_for('static', filename='js/tours.js') }}"></script>
   <script src="{{ url_for('static', filename='js/shuttles.js') }}"></script>

@@ -1,0 +1,13 @@
+{# Adresses prédéfinies (écran Adresses) pour le navigateur : places.js les
+   lit ici, sans appel au serveur — la liste est courte. `places` vient de la
+   vue (app/places.py:places_for_page). À inclure avant les scripts qui s'en
+   servent (autocomplétion, liens Google Maps, estimations).
+
+   `stop_points` (fiche d'un OM) : les arrêts dont le point GPS a été posé sur
+   la carte (places.stop_points_for_page). Le formulaire n'en a pas besoin :
+   stop_point.js les lit dans ses lignes, au fil de la saisie. #}
+<script type="application/json" id="kent-places">{{ (places or []) | tojson }}</script>
+{% if stop_points %}
+<script type="application/json" id="kent-stop-points">{{ stop_points | tojson }}</script>
+{% endif %}
+<script src="{{ url_for('static', filename='js/places.js') }}"></script>

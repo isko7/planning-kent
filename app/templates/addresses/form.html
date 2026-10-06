@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}{{ "Nouvelle adresse" if is_new else "Modifier l'adresse" }}{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <h1>{{ "Nouvelle adresse" if is_new else place.name }}</h1>
+  </div>
+
+  <form method="post" class="card" id="address-form" data-address-provider="{{ address_search_provider }}">
+    <div class="field">
+      <label>Nom *</label>
+      <input type="text" name="name" value="{{ place.name or '' }}" maxlength="120" required
+             placeholder="Gare de Chartres">
+      <div class="hint">C'est ce nom qui s'écrit dans les arrêts et les trajets, comme « Dépôt KENT ».
+        Écrit « Ville - Lieu », il se répartit dans un arrêt d'ordre de mission : « Paris - Gare de Lyon »
+        donne Paris en Ville et Gare de Lyon en Adresse.
+        Le changer détache les trajets déjà saisis avec l'ancien nom : ils redeviennent une adresse ordinaire.</div>
+    </div>
+    {# Adresse cherchée chez Google Maps (ou la Base Adresse Nationale selon le
+       réglage « Recherche d'adresse ») : le choix pose aussi les coordonnées
+       GPS. Le champ reste libre — une adresse non reconnue se tape à la main. #}
+    <div class="field">
+      <label>Adresse *</label>
+      <div class="addr-field">
+        <input type="text" name="address" id="address-address" autocomplete="off" maxlength="255" required
+               value="{{ place.address or '' }}" placeholder="Place Pierre Sémard, 28000 Chartres">
+      </div>
+      <div class="hint">Choisissez dans les suggestions : les coordonnées GPS suivent.</div>
+    </div>
+    <div class="field">
+      <label>Coordonnées GPS</label>
+      <div class="coords-field">
+        <input type="text" name="coordinates" id="address-coords" autocomplete="off" spellcheck="false"
+               value="{{ place.coordinates or '' }}" placeholder="48.443854, 1.481780">
+        <a id="address-coords-check" class="btn btn--ghost btn--sm" target="_blank" rel="noopener" hidden
+           title="Ouvrir ce point dans Google Maps">↗ Voir sur Google Maps</a>
+      </div>
+      <div class="hint">Latitude, longitude : posées par le choix d'une adresse, ou collées depuis
+        Google Maps (clic droit sur la carte, puis clic sur les coordonnées pour les copier).
+        {%- if google_maps_api_key %} Un clic sur la carte ci-dessous, ou le repère déplacé, les ajuste au
+        point exact — l'entrée d'un parking, un quai.{% endif %}
+        Vides : le lieu est cherché d'après l'adresse.</div>
+      {% if google_maps_api_key %}
+      <div class="place-map" id="address-map"></div>
+      {% endif %}
+    </div>
+
+    <div class="btn-row">
+      <button type="submit" class="btn btn--primary">Enregistrer</button>
+      <a href="{{ url_for('addresses.list_addresses_view') }}" class="btn btn--secondary">Annuler</a>
+    </div>
+  </form>
+
+  {% if google_maps_api_key %}
+  {# Chargé avant les scripts de la page : l'autocomplétion et la carte
+     doivent trouver google.maps prêt, comme sur les autres écrans. #}
+  <script src="https://maps.googleapis.com/maps/api/js?key={{ google_maps_api_key }}&libraries=places&language=fr&region=FR"></script>
+  {% endif %}
+  <script src="{{ url_for('static', filename='js/address_autocomplete.js') }}"></script>
+  {# Pour la lecture des coordonnées seulement : pas de liste d'adresses ici. #}
+  <script src="{{ url_for('static', filename='js/places.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/address_form.js') }}"></script>
+{% endblock %}

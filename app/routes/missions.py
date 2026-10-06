@@ -14,6 +14,8 @@ from app.pdf_service import (
 )
 from app.email_service import (send_mission_email, send_bulk_email,
                                send_followup_email, EmailError)
+from app.places import (find_place, parse_coordinates, place_key, places_for_page, stop_parts,
+                        stop_points, stop_points_for_page)
 from app.routing import (estimate_route, format_duration, add_minutes,
                          build_driver_itinerary_url, build_driver_waze_urls,
                          build_leg_maps_url, build_mission_itinerary_url, leg_places,
@@ -90,6 +92,16 @@ def _parse_legs(form):
     return legs
 
 
+def _form_point(text):
+    """Point GPS d'un champ caché (« 48.4438,1.4817 »), ou None s'il est
+    vide ou illisible — il est écrit par le script, pas tapé : on l'ignore
+    plutôt que de refuser le formulaire."""
+    try:
+        return parse_coordinates(text)
+    except ValueError:
+        return None
+
+
 def _parse_stops(form):
     types = form.getlist("stop_type[]")
     dates = form.getlist("stop_date[]")
@@ -100,6 +112,8 @@ def _parse_stops(form):
     names = form.getlist("stop_passenger_name[]")
     phones = form.getlist("stop_passenger_phone[]")
     refs = form.getlist("stop_booking_ref[]")
+    # Point posé sur la carte (stop_point.js), un champ par ligne d'arrêt.
+    points = form.getlist("stop_point[]")
     n = len(addresses)
     stops = []
     for i in range(n):
@@ -107,6 +121,7 @@ def _parse_stops(form):
         if not a:
             continue
         cnt = _at(counts, i).strip()
+        lat, lng = _form_point(_at(points, i)) or (None, None)
         stops.append({
             "stop_type": _at(types, i) if _at(types, i) in ("prise_en_charge", "depose") else "depose",
             "stop_date": _at(dates, i) or None,
@@ -117,6 +132,8 @@ def _parse_stops(form):
             "passenger_name": _at(names, i).strip() or None,
             "passenger_phone": _at(phones, i).strip() or None,
             "booking_ref": _at(refs, i).strip() or None,
+            "latitude": lat,
+            "longitude": lng,
         })
     return stops
 
@@ -204,6 +221,9 @@ def _form_context(mission=None):
         "address_search_provider": get_address_search_provider(),
         "depot_address": DEPOT_ADDRESS,
         "pause_labels": PAUSE_LABELS,
+        # Adresses prédéfinies : proposées dans les suggestions des arrêts,
+        # et traduites pour Google Maps comme sur la fiche (places.js).
+        "places": places_for_page(),
     }
 
 
@@ -283,11 +303,18 @@ def estimate_leg_duration():
     # Heure de début prioritaire ; à défaut, heure de fin (arriver à l'heure).
     start_time = request.form.get("start_time", "").strip() or None
     end_time = request.form.get("end_time", "").strip() or None
+    # Point GPS déjà connu du navigateur pour l'un des deux lieux (arrêt
+    # posé sur la carte, adresse prédéfinie) : il sert tel quel.
+    points = {}
+    for label, field in ((origin, "from_point"), (destination, "to_point")):
+        point = _form_point(request.form.get(field))
+        if point:
+            points[place_key(label)] = point
     try:
         result = estimate_route(
             origin, destination,
             mission_date=request.form.get("mission_date") or None,
-            start_time=start_time, end_time=end_time,
+            start_time=start_time, end_time=end_time, points=points,
         )
     except RoutingError as e:
         return jsonify({"ok": False, "error": str(e)}), 502
@@ -366,7 +393,15 @@ def _tour_stops(form):
         address = (raw or "").strip()
         if not address or _is_depot_stop(address):
             continue
-        street, city = split_address_city(address)
+        known = find_place(address)
+        if known:
+            # Adresse prédéfinie : l'arrêt la reçoit comme au choix d'une
+            # suggestion du formulaire — « Ville - Lieu » réparti entre Ville
+            # et Adresse, un autre nom en Adresse avec sa commune en Ville —,
+            # ce que les trajets générés reconnaîtront.
+            street, city = stop_parts(known)
+        else:
+            street, city = split_address_city(address)
         stops.append({
             "stop_type": "prise_en_charge",
             "stop_date": "", "stop_time": normalize_time(_at(times, i).strip()),
@@ -476,10 +511,12 @@ def detail_mission(mission_id):
     # chauffeur, lui, reçoit l'itinéraire par email.
     itinerary_url = None
     if is_admin():
+        # Arrêts posés sur la carte : leur point remplace le libellé.
+        points = stop_points(mission["stops"])
         for leg in mission["legs"]:
             leg["route_from"], leg["route_to"] = leg_places(leg) or (None, None)
-            leg["maps_url"] = build_leg_maps_url(leg)
-        itinerary_url = build_mission_itinerary_url(mission["legs"])
+            leg["maps_url"] = build_leg_maps_url(leg, points)
+        itinerary_url = build_mission_itinerary_url(mission["legs"], points)
     return render_template("missions/detail.html", mission=mission, emails=emails,
                             positions=ATTACHMENT_POSITIONS,
                             billing_summary=_billing_summary(mission),
@@ -489,6 +526,8 @@ def detail_mission(mission_id):
                             estimate_url=url_for("missions.estimate_leg_duration"),
                             google_maps_api_key=GOOGLE_MAPS_API_KEY if is_admin() else "",
                             depot_address=DEPOT_ADDRESS,
+                            places=places_for_page() if is_admin() else [],
+                            stop_points=stop_points_for_page(mission["stops"]) if is_admin() else [],
                             linked_missions=linked, embed=embed)
 
 
@@ -807,11 +846,13 @@ def _itinerary_lines(mission):
     l'itinéraire », pour que le chauffeur retrouve la même présentation.
     Liste vide si la mission n'a pas deux lieux de conduite exploitables."""
     legs = mission.get("legs") or []
-    maps_url = build_driver_itinerary_url(legs)
+    # Arrêts posés sur la carte : le chauffeur est guidé vers leur point.
+    points = stop_points(mission.get("stops"))
+    maps_url = build_driver_itinerary_url(legs, points)
     if not maps_url:
         return []
     lignes = [f"Itinéraire : {maps_url}", ""]
-    waze = build_driver_waze_urls(legs)
+    waze = build_driver_waze_urls(legs, points)
     if waze:
         # Arrêts numérotés : l'ordre de passage se lit d'un coup d'oeil, et
         # le numéro fait partie du libellé du lien. Pas de ligne vide entre

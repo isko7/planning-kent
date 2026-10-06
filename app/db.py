@@ -176,6 +176,11 @@ SCHEMA_STATEMENTS = [
         passenger_name VARCHAR(160),
         passenger_phone VARCHAR(40),
         booking_ref VARCHAR(80),
+        -- Point GPS posé à la main sur une carte (formulaire OM) : Google
+        -- Maps, TomTom et Waze le reçoivent à la place du libellé, qui
+        -- reste libre (voir app/places.py:stop_points). NULL = aucun.
+        latitude DOUBLE NULL,
+        longitude DOUBLE NULL,
         KEY idx_stops_mission (mission_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     """,
@@ -245,6 +250,24 @@ SCHEMA_STATEMENTS = [
         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     """,
+    # Adresses prédéfinies (écran Adresses) : leur nom s'écrit dans les
+    # arrêts et les trajets comme « Dépôt KENT » (voir app/places.py). Pas
+    # d'index unique sur le nom : l'unicité vaut casse et accents mis à part,
+    # ce que vérifie l'écran (routes/addresses.py) quelle que soit la
+    # collation de la base.
+    """
+    CREATE TABLE IF NOT EXISTS addresses (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        address VARCHAR(255) NOT NULL,
+        -- Coordonnées GPS en degrés décimaux (celles de Google Maps). NULL =
+        -- non renseignées : le lieu est alors cherché d'après l'adresse.
+        latitude DOUBLE NULL,
+        longitude DOUBLE NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """,
 ]
 
 
@@ -288,6 +311,8 @@ MIGRATIONS = [
     "ALTER TABLE email_log ADD COLUMN message_id VARCHAR(255) NULL",
     "ALTER TABLE email_log ADD COLUMN provider_message_id VARCHAR(512) NULL",
     "ALTER TABLE missions ADD COLUMN price_hidden TINYINT(1) NOT NULL DEFAULT 0",
+    "ALTER TABLE mission_stops ADD COLUMN latitude DOUBLE NULL",
+    "ALTER TABLE mission_stops ADD COLUMN longitude DOUBLE NULL",
 ]
 
 # Elargissements de colonnes existantes. Contrairement aux ALTER ... ADD

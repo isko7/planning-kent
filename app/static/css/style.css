@@ -439,6 +439,68 @@ table.edit-rows td { position: relative; }
    suggestions se pose sur ce conteneur. */
 .addr-field { position: relative; }
 .addr-suggestion:hover { background: var(--hover); }
+/* Adresse prédéfinie (écran Adresses) dans les suggestions : son nom, puis
+   son adresse en petit ; un filet la sépare des suggestions du fournisseur. */
+.addr-suggestion--saved { display: flex; flex-direction: column; gap: 1px; }
+.addr-suggestion--saved strong::before { content: "📍 "; }
+.addr-suggestion__detail { font-size: 11.5px; color: var(--muted); }
+.addr-suggestion--saved + .addr-suggestion:not(.addr-suggestion--saved) { border-top: 1px solid var(--line); }
+
+/* Fiche d'une adresse prédéfinie : coordonnées GPS et lien de vérification
+   côte à côte, la carte du point dessous. */
+.coords-field { display: flex; align-items: center; gap: 8px; }
+.coords-field input[type="text"] { flex: 1 1 auto; min-width: 0; max-width: 340px; }
+.coords-field .btn { flex: none; white-space: nowrap; }
+/* `z-index: 0` isole les calques de Google Maps (certains montent très haut) :
+   sans cela, une boîte de suggestions posée au-dessus passerait dessous. */
+.place-map {
+  position: relative; z-index: 0; height: 340px; margin-top: 10px;
+  border-radius: var(--radius); background: var(--surface-alt);
+}
+
+/* Arrêt d'un OM : le champ Adresse et son bouton 📍 — point GPS posé sur une
+   carte (stop_point.js). Grisé tant qu'il n'y a pas de point, en bleu après. */
+.stop-address { display: flex; align-items: center; gap: 4px; }
+.stop-address input { flex: 1 1 auto; min-width: 0; }
+.stop-point-btn {
+  flex: none; padding: 5px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius);
+  background: none; cursor: pointer; font-size: 14px; line-height: 1; filter: grayscale(1); opacity: .6;
+}
+.stop-point-btn:hover { filter: none; opacity: 1; }
+.stop-point-btn.is-set { filter: none; opacity: 1; background: var(--blue-bg); border-color: var(--blue); }
+.stop-point-link { margin-left: 4px; text-decoration: none; }
+
+/* Fenêtre « Point GPS de l'arrêt » (missions/_stop_point_dialog.html). */
+.point-dialog {
+  width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0;
+  border: 1px solid var(--line-strong); border-radius: 12px;
+  background: var(--surface); color: var(--ink); box-shadow: 0 20px 50px rgba(0,0,0,.3);
+}
+.point-dialog::backdrop { background: rgba(0,0,0,.45); }
+/* Le formulaire remplit la fenêtre : un clic qui atteint la <dialog>
+   elle-même est un clic sur le fond grisé. */
+.point-dialog__form { display: flex; flex-direction: column; max-height: calc(100vh - 34px); }
+.point-dialog__head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 16px 20px 8px;
+}
+.point-dialog__head h2 {
+  margin: 0; font-size: 15px; text-transform: uppercase; letter-spacing: .4px; color: var(--ink-soft);
+}
+.point-dialog__close {
+  background: none; border: 0; padding: 0 4px; font-size: 24px; line-height: 1;
+  color: var(--muted); cursor: pointer;
+}
+.point-dialog__close:hover { color: var(--ink); }
+.point-dialog__body { flex: 1; overflow-y: auto; padding: 4px 20px 8px; }
+.point-dialog__body > .hint { margin: -6px 0 12px; font-size: 12.5px; color: var(--muted); }
+.point-dialog__map { height: min(46vh, 380px); margin: 0 0 14px; }
+.point-dialog__error { margin: 10px 0 0; color: var(--err-text); font-weight: 700; font-size: 13px; }
+.point-dialog__foot {
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+  padding: 12px 20px 16px; border-top: 1px solid var(--line);
+}
+.point-dialog__remove { margin-right: auto; color: var(--err-text); }
 
 /* Bouton « Estimer » + résultat, sous le libellé du trajet */
 .leg-estimate { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }

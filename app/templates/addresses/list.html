@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Adresses{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1>Adresses</h1>
+      <div class="sub">{{ places|length }} adresse{{ 's' if places|length != 1 }} prédéfinie{{ 's' if places|length != 1 }}</div>
+    </div>
+    <a href="{{ url_for('addresses.new_address') }}" class="btn btn--primary">+ Nouvelle adresse</a>
+  </div>
+
+  <div class="card" style="padding:0;">
+    {% if places %}
+    <table class="data-table">
+      <thead>
+        <tr><th>Nom</th><th>Adresse</th><th>Coordonnées GPS</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for p in places %}
+        <tr>
+          <td><a href="{{ url_for('addresses.edit_address', address_id=p.id) }}"><strong>{{ p.name }}</strong></a></td>
+          <td>{{ p.address }}</td>
+          <td>
+            {% if p.coordinates %}
+            <a href="https://www.google.com/maps/search/?api=1&query={{ p.coordinates | replace(' ', '') | urlencode }}"
+               target="_blank" rel="noopener" title="Voir ce point sur Google Maps">{{ p.coordinates }}</a>
+            {% else %}<span class="muted">— (d'après l'adresse)</span>{% endif %}
+          </td>
+          <td class="row-actions">
+            <a href="{{ url_for('addresses.edit_address', address_id=p.id) }}" class="btn btn--ghost btn--sm">Modifier</a>
+            <form method="post" action="{{ url_for('addresses.delete_address', address_id=p.id) }}" style="display:inline"
+                  onsubmit="return confirm({{ ('Supprimer « ' ~ p.name ~ ' » ? Les arrêts et trajets qui citent ce nom seront cherchés comme une adresse ordinaire.') | tojson }});">
+              <button type="submit" class="btn btn--ghost btn--sm" style="color:var(--err-text)">Supprimer</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">
+      <div>Aucune adresse prédéfinie pour le moment.</div>
+      <a href="{{ url_for('addresses.new_address') }}" class="btn btn--primary">Ajouter la première adresse</a>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="hint" style="margin-top:12px;">
+    Une adresse prédéfinie s'utilise comme « Dépôt KENT » : dans les arrêts d'un ordre de mission
+    et dans le Plan de Ramassage, elle est proposée en tête des suggestions et s'écrit par son nom.
+    Google Maps, TomTom et Waze reçoivent alors ses coordonnées GPS — le point exact — ou, à défaut,
+    son adresse. Une adresse nommée « Dépôt KENT » remplace celle de l'entreprise pour le dépôt.
+  </div>
+{% endblock %}

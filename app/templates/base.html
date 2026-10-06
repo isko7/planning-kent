@@ -65,6 +65,7 @@
           <a href="{{ url_for('partners.list_partners_view') }}" class="{{ 'active' if request.blueprint == 'partners' }}">Partenaires</a>
         </div>
       </details>
+      <a href="{{ url_for('addresses.list_addresses_view') }}" class="{{ 'active' if request.blueprint == 'addresses' }}">Adresses</a>
       <a href="{{ url_for('templates_admin.list_templates_view') }}" class="{{ 'active' if request.blueprint == 'templates_admin' }}">Templates</a>
       <a href="{{ url_for('tours.planner_view') }}" class="{{ 'active' if request.blueprint == 'tours' }}">Plan de Ramassage</a>
       {% endif %}

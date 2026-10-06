@@ -296,32 +296,68 @@ async function fetchAddressSuggestions(query) {
   }
 }
 
+// Numéro de la dernière recherche d'adresse : une réponse arrivée après une
+// frappe plus récente — ou après un choix — n'est plus attendue.
+let addressSearches = 0;
+
+// Une ligne de la boîte de suggestions. `it` : { label, name, city }, plus
+// `saved` pour une adresse prédéfinie, qui montre son adresse sous son nom.
+function addressSuggestionLine(input, it) {
+  const line = document.createElement("div");
+  line.className = "addr-suggestion";
+  if (it.saved) {
+    line.classList.add("addr-suggestion--saved");
+    const name = document.createElement("strong");
+    name.textContent = it.label;
+    const where = document.createElement("span");
+    where.className = "addr-suggestion__detail";
+    where.textContent = it.saved.address;
+    line.append(name, where);
+  } else {
+    line.textContent = it.label;
+  }
+  // mousedown plutôt que click : se déclenche avant le blur de l'input.
+  line.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    addressSearches++;
+    const tr = input.closest("tr");
+    input.value = it.name;
+    const cityInput = tr && tr.querySelector('[name="stop_city[]"]');
+    if (cityInput) cityInput.value = it.city || "";
+    closeSuggestions();
+  });
+  return line;
+}
+
 async function showAddressSuggestions(input) {
   const q = input.value.trim();
+  const search = ++addressSearches;
   closeSuggestions();
   if (q.length < 3) return;
 
-  const items = await fetchAddressSuggestions(q);
-  if (!items.length || document.activeElement !== input) return;
-
   const box = document.createElement("div");
   box.className = "addr-suggestions";
-  items.forEach((it) => {
-    const item = document.createElement("div");
-    item.className = "addr-suggestion";
-    item.textContent = it.label;
-    // mousedown plutôt que click : se déclenche avant le blur de l'input.
-    item.addEventListener("mousedown", (e) => {
-      e.preventDefault();
-      const tr = input.closest("tr");
-      input.value = it.name;
-      const cityInput = tr && tr.querySelector('[name="stop_city[]"]');
-      if (cityInput) cityInput.value = it.city || "";
-      closeSuggestions();
+  // Adresses prédéfinies (écran Adresses) d'abord, et tout de suite : elles
+  // sont dans la page. Choisie, l'une d'elles se répartit entre Ville et
+  // Adresse (KentPlaces.stopParts : « Paris - Gare de Lyon » donne Paris et
+  // Gare de Lyon ; un nom sans « - » va en Adresse, sa commune en Ville). Les
+  // trajets générés depuis les arrêts la citent donc « Ville, Lieu », et
+  // Google Maps, TomTom et Waze reçoivent à sa place ses coordonnées GPS —
+  // comme « Dépôt KENT » cède l'adresse de l'entreprise.
+  if (window.KentPlaces) {
+    KentPlaces.suggest(q).forEach((place) => {
+      const parts = KentPlaces.stopParts(place);
+      box.appendChild(addressSuggestionLine(input, {
+        label: place.name, name: parts.address, city: parts.city, saved: place,
+      }));
     });
-    box.appendChild(item);
-  });
-  input.parentNode.appendChild(box);
+  }
+  if (box.children.length) input.parentNode.appendChild(box);
+
+  const items = await fetchAddressSuggestions(q);
+  if (search !== addressSearches || document.activeElement !== input) return;
+  items.forEach((it) => box.appendChild(addressSuggestionLine(input, it)));
+  if (box.children.length && !box.parentNode) input.parentNode.appendChild(box);
 }
 
 // ------------------------------------------------ estimation de durée
@@ -519,7 +555,13 @@ function legKey(tr) {
   if (!from || !to) return null;
   const start = tr.querySelector('[name="leg_start_time[]"]').value.trim();
   const end = tr.querySelector('[name="leg_end_time[]"]').value.trim();
-  return { from, to, key: `${from}|${to}|${start}|${end}`, start, end };
+  // Points GPS connus (arrêt posé sur la carte, adresse prédéfinie) : ils
+  // partent avec l'estimation, et font partie de la clé — déplacer le point
+  // d'un arrêt relance le calcul, même si le libellé ne change pas.
+  const fromPoint = KentRouteEstimate.knownPoint(from);
+  const toPoint = KentRouteEstimate.knownPoint(to);
+  return { from, to, start, end, fromPoint, toPoint,
+           key: `${from}|${to}|${start}|${end}|${fromPoint}|${toPoint}` };
 }
 
 // La distance déjà enregistrée vaut pour le libellé affiché : on marque la
@@ -543,6 +585,8 @@ async function estimateLegKm(tr) {
   const body = new FormData();
   body.append("from", info.from);
   body.append("to", info.to);
+  body.append("from_point", info.fromPoint);
+  body.append("to_point", info.toPoint);
   body.append("start_time", info.start);
   body.append("end_time", info.end);
   body.append("mission_date", missionDate ? missionDate.value : "");
@@ -1035,6 +1079,13 @@ document.addEventListener("DOMContentLoaded", () => {
   document.body.addEventListener("input", (e) => {
     if (e.target.matches('[name="stop_address[]"]')) {
       clearTimeout(addrTimer);
+      // Arrêt posé sur la carte (stop_point.js) : son adresse est un
+      // libellé libre, il n'y a plus rien à chercher.
+      const point = e.target.closest("tr").querySelector('[name="stop_point[]"]');
+      if (point && point.value) {
+        closeSuggestions();
+        return;
+      }
       addrTimer = setTimeout(() => showAddressSuggestions(e.target), 250);
     } else if (e.target.matches(
       '#legs-body [name="leg_start_time[]"], #legs-body [name="leg_end_time[]"], #legs-body [name="leg_label[]"]'

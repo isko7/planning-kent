@@ -20,6 +20,7 @@ from flask import Blueprint, jsonify, render_template, request
 
 from app import routing
 from app.config import COMPANY, GOOGLE_MAPS_API_KEY, TOMTOM_API_KEY
+from app.places import places_for_page
 from app.routes.settings import get_address_search_provider
 
 bp = Blueprint("tours", __name__, url_prefix="/tournees")
@@ -46,6 +47,9 @@ def planner_view():
         depot_address=f"{COMPANY['address']}, {COMPANY['postal_code']} {COMPANY['city']}",
         max_stops=BROWSER_MAX_STOPS,
         tomtom_enabled=bool(TOMTOM_API_KEY),
+        # Adresses prédéfinies : proposées dans les suggestions de chaque
+        # champ, et traduites pour Google Maps dans le navigateur (places.js).
+        places=places_for_page(),
     )
 
 

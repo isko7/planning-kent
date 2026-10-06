@@ -357,6 +357,46 @@ def count_crew_by_partner(partner_id):
         return int(row["n"]) if row else 0
 
 
+# ---------------------------------------------------- adresses prédéfinies
+# Lieux nommés de l'écran Adresses. Leur nom s'écrit dans les arrêts et les
+# trajets comme « Dépôt KENT » ; app/places.py le traduit en coordonnées GPS
+# ou en adresse pour Google Maps, TomTom et Waze.
+def list_addresses():
+    with get_db() as db:
+        return rows_to_dicts(db.execute("SELECT * FROM addresses ORDER BY name").fetchall())
+
+
+def get_address(address_id):
+    with get_db() as db:
+        return row_to_dict(db.execute(
+            "SELECT * FROM addresses WHERE id = ?", (address_id,)
+        ).fetchone())
+
+
+def create_address(data):
+    with get_db() as db:
+        cur = db.execute(
+            "INSERT INTO addresses (name, address, latitude, longitude) VALUES (?, ?, ?, ?)",
+            (data["name"], data["address"], data.get("latitude"), data.get("longitude")),
+        )
+        return cur.lastrowid
+
+
+def update_address(address_id, data):
+    with get_db() as db:
+        db.execute(
+            """UPDATE addresses SET name=?, address=?, latitude=?, longitude=?, updated_at=?
+               WHERE id=?""",
+            (data["name"], data["address"], data.get("latitude"), data.get("longitude"),
+             now_iso(), address_id),
+        )
+
+
+def delete_address(address_id):
+    with get_db() as db:
+        db.execute("DELETE FROM addresses WHERE id = ?", (address_id,))
+
+
 # -------------------------------------------------------------- templates
 def list_templates(type_=None):
     with get_db() as db:
@@ -749,7 +789,8 @@ def _copy_stop(s):
     return {"stop_type": s["stop_type"], "stop_date": s["stop_date"], "stop_time": s["stop_time"],
             "address": s["address"], "city": s["city"], "passenger_count": s["passenger_count"],
             "passenger_name": s["passenger_name"], "passenger_phone": s["passenger_phone"],
-            "booking_ref": s["booking_ref"]}
+            "booking_ref": s["booking_ref"],
+            "latitude": s.get("latitude"), "longitude": s.get("longitude")}
 
 
 def duplicate_mission(mission_id):
@@ -887,11 +928,13 @@ def _replace_stops(db, mission_id, stops):
     for i, stop in enumerate(stops):
         db.execute(
             """INSERT INTO mission_stops (mission_id, position, stop_type, stop_date, stop_time,
-               address, city, passenger_count, passenger_name, passenger_phone, booking_ref)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               address, city, passenger_count, passenger_name, passenger_phone, booking_ref,
+               latitude, longitude)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (mission_id, i, stop["stop_type"], stop["stop_date"], stop["stop_time"], stop["address"],
              stop.get("city"), stop.get("passenger_count") or 1, stop.get("passenger_name"),
-             stop.get("passenger_phone"), stop.get("booking_ref")),
+             stop.get("passenger_phone"), stop.get("booking_ref"),
+             stop.get("latitude"), stop.get("longitude")),
         )
 
 
