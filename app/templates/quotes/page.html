@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+{% block title %}{{ (quote.name or 'Devis') if quote else 'Nouveau devis' }}{% endblock %}
+{% block content %}
+  {# PDF.js et la visionneuse : miniatures du plan, lecture des arrêts, « Agrandir ». #}
+  {% include "missions/_pdf_tools.html" %}
+  <div class="page-head">
+    <div>
+      <h1 id="quote-title">{{ (quote.name or 'Devis sans nom') if quote else 'Nouveau devis' }}</h1>
+      <div class="sub">Le prix d'une prestation d'après ses adresses : le trajet passe par les adresses dans
+        l'ordre de la liste, avec départ et retour au dépôt si les cases sont cochées.</div>
+    </div>
+    <div class="page-head__actions">
+      <a href="{{ url_for('quotes.list_quotes_view') }}" class="btn btn--ghost">← Devis enregistrés</a>
+      <button type="button" class="btn btn--ghost" data-quote-reset
+              title="Repartir d'un devis vide : nom, date, plan, adresses et tarifs">🗑 Tout vider</button>
+      <button type="button" class="btn btn--secondary" data-quote-om
+              title="Enregistrer le devis, puis ouvrir un ordre de mission pré-rempli">➜ Transformer en OM</button>
+      <button type="button" class="btn btn--primary" data-quote-save>💾 Sauvegarder</button>
+    </div>
+  </div>
+
+  {# Toute la page est pilotée par quote.js, qui lit ses réglages ici. #}
+  <div id="quote-page"
+       data-address-provider="{{ address_search_provider }}"
+       data-depot-address="{{ depot_address }}"
+       data-route-url="{{ url_for('tours.route_view') }}"
+       data-has-tomtom="{{ '1' if tomtom_enabled else '' }}"
+       data-max-stops="{{ max_stops }}"
+       data-new-url="{{ url_for('quotes.new_quote_view') }}"
+       data-save-url="{{ url_for('quotes.save_quote', quote_id=quote.id) if quote else url_for('quotes.save_quote') }}">
+  {% if quote %}
+  {# Le devis enregistré, relu par quote.js (applyState). #}
+  <script type="application/json" id="quote-saved">{{ quote | tojson }}</script>
+  {% endif %}
+
+    <div class="card">
+      <h2>Mission</h2>
+      <div class="form-grid quote-mission">
+        <div class="field">
+          <label for="quote-name">Nom de la mission</label>
+          <input type="text" id="quote-name" maxlength="255" autocomplete="off"
+                 placeholder="ex. Navette Simplon Chartres">
+        </div>
+        <div class="field">
+          <label for="quote-date">Date de la mission</label>
+          <input type="date" id="quote-date">
+          <div class="hint">Facultative — celle du plan de ramassage quand il est lu.</div>
+        </div>
+        <div class="field">
+          <label for="quote-shuttle">N° de navette</label>
+          <input type="text" id="quote-shuttle" maxlength="20" autocomplete="off" placeholder="ex. 3">
+        </div>
+      </div>
+      <div class="quote-saved-state" id="quote-save-state" data-save-state aria-live="polite"></div>
+    </div>
+
+    {# Même dépôt de fichier que les pièces jointes du formulaire OM
+       (attachment_upload.js, qui s'appuie sur ces identifiants), et même
+       lecture des arrêts (stops_ocr.js). Rien n'est envoyé au serveur. #}
+    <div class="card">
+      <h2>Plan de ramassage <span style="font-weight:400; text-transform:none; letter-spacing:0;">(PDF Simplon, facultatif)</span></h2>
+      <div id="attach-dropzone" class="dropzone"
+           {% if quote and quote.file %}data-preload-url="{{ quote.file.url }}"
+           data-preload-name="{{ quote.file.name }}" data-preload-pages="{{ quote.file.pages }}"{% endif %}>
+        <input type="file" id="attach-file" accept=".pdf,.png,.jpg,.jpeg" hidden>
+        <div class="dropzone-hint">Glissez-déposez le plan ici, ou <span class="dropzone-browse">cliquez pour choisir</span></div>
+        <div id="attach-filename" class="dropzone-filename"></div>
+      </div>
+      <button type="button" class="btn btn--ghost btn--sm attach-zoom" id="attach-zoom" hidden>🔍 Agrandir</button>
+      <input type="hidden" id="attach-pages">
+      <div id="attach-page-picker" class="attach-page-picker" hidden>
+        <div class="hint">PDF de <span id="attach-page-count"></span> page(s) — cliquez celle(s) à lire :</div>
+        <div id="attach-thumbs" class="attach-thumbs"></div>
+      </div>
+      <div class="attach-ocr" id="quote-read" hidden>
+        <button type="button" class="btn btn--secondary btn--sm" id="quote-read-run">🔍 Lire les arrêts de la page</button>
+        <span class="hint" id="quote-read-status" aria-live="polite"></span>
+      </div>
+      <div class="hint" style="margin-top:8px;">Les arrêts lus remplacent la liste d'adresses, dans l'ordre du
+        plan ; le nom de la mission (code du circuit + A/R), sa date et le numéro de navette en sont repris
+        s'ils sont encore vides. Le fichier est enregistré avec le devis, et joint à l'ordre de mission qui en est tiré.</div>
+    </div>
+
+    <div class="card">
+      <h2>Adresses</h2>
+      {# Le dépôt encadre la liste, case par case : sans lui, le trajet part
+         de la première adresse, ou s'arrête à la dernière. #}
+      <div class="quote-depot">
+        <label class="checkbox-field"><input type="checkbox" id="quote-depart" checked> Départ du dépôt</label>
+        <label class="checkbox-field"><input type="checkbox" id="quote-return" checked> Retour au dépôt</label>
+        <span class="hint">Dépôt KENT : {{ depot_address }}</span>
+      </div>
+      <div class="hint" style="margin-bottom:10px;">Les adresses prédéfinies (menu Adresses) passent en tête
+        des suggestions.</div>
+      <ol class="tour-list" id="quote-list"></ol>
+      <template id="quote-stop-template">
+        <li class="tour-stop">
+          <span class="tour-stop__rank" aria-hidden="true"></span>
+          <div class="tour-stop__field">
+            {# La boîte de suggestions se pose sous ce conteneur. #}
+            <div class="tour-stop__input">
+              <input type="text" class="quote-stop__address" autocomplete="off" spellcheck="false"
+                     placeholder="Adresse, ville — ou une adresse prédéfinie" aria-label="Adresse">
+            </div>
+            {# Point GPS posé sur la carte (📍), « lat,lng » ; vide : l'adresse
+               est cherchée comme d'habitude. #}
+            <input type="hidden" class="quote-stop__point" value="">
+            <div class="tour-stop__meta"><span class="tour-stop__leg"></span></div>
+          </div>
+          <div class="tour-stop__actions">
+            <button type="button" class="stop-point-btn" aria-label="Point GPS">📍</button>
+            <button type="button" class="row-move row-up" title="Monter">&#9650;</button>
+            <button type="button" class="row-move row-down" title="Descendre">&#9660;</button>
+            <button type="button" class="row-remove" title="Supprimer">&times;</button>
+          </div>
+        </li>
+      </template>
+      <div class="btn-row" style="margin-top:4px;">
+        <button type="button" class="btn btn--secondary btn--sm" id="quote-add">+ Ajouter une adresse</button>
+        <button type="button" class="btn btn--secondary btn--sm" id="quote-add-point">📍 Ajouter un point GPS</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="quote-clear">Vider la liste</button>
+      </div>
+      <div class="hint" style="margin-top:8px;">📍 : un point posé sur une carte, avec le libellé voulu — il
+        n'est plus cherché, l'itinéraire passe par ce point exact. Les points se placent dans la liste
+        comme les adresses (▲▼).</div>
+    </div>
+
+    <div class="card">
+      <h2>Tarif</h2>
+      <div class="form-grid form-grid--3">
+        <div class="field">
+          <label for="quote-price-loaded">Prix km à charge (€/km)
+            <span class="quote-applied" data-applied="loaded" hidden>pris en compte</span></label>
+          <input type="text" id="quote-price-loaded" inputmode="decimal" autocomplete="off" placeholder="ex. 2,10">
+        </div>
+        <div class="field">
+          <label for="quote-price-empty">Prix km à vide (€/km)
+            <span class="quote-applied" data-applied="empty" hidden>pris en compte</span></label>
+          <input type="text" id="quote-price-empty" inputmode="decimal" autocomplete="off" placeholder="ex. 1,20">
+        </div>
+        <div class="field">
+          <label for="quote-price-total">Prix km total (€/km)
+            <span class="quote-applied" data-applied="total" hidden>pris en compte</span></label>
+          <input type="text" id="quote-price-total" inputmode="decimal" autocomplete="off" placeholder="ex. 1,60">
+        </div>
+      </div>
+      <div class="hint">Prix km total renseigné : c'est lui qui compte, sur tous les kilomètres. Sinon le prix
+        additionne les km à charge × leur prix et les km à vide × le leur.</div>
+      <div class="btn-row tour-actions">
+        <button type="button" class="btn btn--primary" id="quote-run">⚡ Calculer le devis</button>
+      </div>
+      <div class="tour-status" id="quote-status" hidden></div>
+    </div>
+
+    <div class="card" id="quote-result" hidden>
+      <h2>Résultat</h2>
+      <div class="quote-figures">
+        <div class="quote-figure">
+          <span class="quote-figure__label">Transport à vide</span>
+          <strong id="quote-km-empty">—</strong>
+          <span class="quote-figure__hint" id="quote-empty-hint">dépôt → 1<sup>re</sup> adresse, dernière → dépôt</span>
+        </div>
+        <div class="quote-figure">
+          <span class="quote-figure__label">Transport à charge</span>
+          <strong id="quote-km-loaded">—</strong>
+          <span class="quote-figure__hint">de la 1<sup>re</sup> à la dernière adresse</span>
+        </div>
+        <div class="quote-figure">
+          <span class="quote-figure__label">Transport total</span>
+          <strong id="quote-km-total">—</strong>
+          <span class="quote-figure__hint">à vide + à charge</span>
+        </div>
+      </div>
+      <div class="quote-price">
+        <span class="quote-figure__label">Prix</span>
+        {# Le prix calculé est hors taxes ; le TTC (TVA 10 %, celle du
+           transport de voyageurs) s'affiche à côté. #}
+        <div class="quote-price__amounts">
+          <span><span class="quote-price__amount" id="quote-price-amount">—</span>
+            <span class="quote-price__tax">HT</span></span>
+          <span class="quote-price__ttc" id="quote-price-ttc-box" hidden>
+            <span id="quote-price-ttc"></span> <span class="quote-price__tax">TTC</span>
+            <span class="quote-price__vat">(HT × 1,1 — TVA 10 %)</span></span>
+        </div>
+        <div class="quote-price__basis" id="quote-price-basis"></div>
+      </div>
+      <div class="btn-row" style="margin-bottom:10px;">
+        <a class="btn btn--blue" id="quote-maps-link" href="#" target="_blank" rel="noopener" hidden>
+          🗺 Ouvrir dans Google Maps</a>
+        <button type="button" class="btn btn--secondary" id="quote-drop-detours" hidden
+                title="Retirer tous les détours de la liste et revenir à la route directe">↺ Retirer les détours</button>
+      </div>
+      <div class="hint" id="quote-drag-hint" style="margin-bottom:8px;" hidden>Glissez la route sur la carte
+        pour passer par une autre : le point de passage s'ajoute à la liste comme détour (↝), et les
+        kilomètres et le prix se recalculent dès que vous lâchez la route. Un détour est un rond bleu
+        marqué × sur la carte : <strong>cliquez-le pour le retirer</strong>, glissez-le pour le déplacer.</div>
+      <div class="tour-map" id="quote-map"></div>
+      <div class="hint" id="quote-map-note" style="margin-top:10px;"></div>
+    </div>
+
+    {# Sous la carte (ou sous le tarif tant que rien n'est calculé). #}
+    <div class="quote-actions">
+      <button type="button" class="btn btn--primary" data-quote-save>💾 Sauvegarder</button>
+      <button type="button" class="btn btn--secondary" data-quote-om>➜ Transformer en OM</button>
+      <button type="button" class="btn btn--ghost" data-quote-reset
+              title="Repartir d'un devis vide : nom, date, plan, adresses et tarifs">🗑 Tout vider</button>
+      <span class="quote-saved-state" data-save-state></span>
+    </div>
+  </div>
+
+  {% if google_maps_api_key %}
+  {# Chargé avant les scripts de la page : l'autocomplétion, la carte et
+     l'itinéraire doivent trouver google.maps prêt. #}
+  <script src="https://maps.googleapis.com/maps/api/js?key={{ google_maps_api_key }}&libraries=places&language=fr&region=FR"></script>
+  {% endif %}
+  {% include "_places.html" %}
+  <script src="{{ url_for('static', filename='js/address_autocomplete.js') }}"></script>
+  {# Fenêtre du point GPS et son script, avant quote.js qui s'en sert. #}
+  {% from "missions/_stop_point_dialog.html" import stop_point_dialog %}
+  {{ stop_point_dialog(google_maps_api_key, address_search_provider) }}
+  <script src="{{ url_for('static', filename='js/attachment_upload.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/stops_ocr.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/quote.js') }}"></script>
+{% endblock %}

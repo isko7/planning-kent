@@ -470,6 +470,66 @@ function updateMapsLinks() {
   if (url) full.href = url;
 }
 
+// ------------------------------------------- heures enchaînées des trajets
+// Une heure de fin saisie devient l'heure de début du trajet suivant, une
+// heure de début l'heure de fin du précédent — quoi que le champ voisin
+// contienne. Une prise ou une fin de service (début = fin) suit d'un bloc,
+// et passe le relais au trajet d'après (ou d'avant). Saisie au clavier, au
+// sélecteur ou aux flèches : tout arrive par l'événement `change`
+// (time_field.js).
+const legTimeMemory = new WeakMap();  // champ -> dernière heure (minutes) reportée
+
+function legTimeInput(tr, which) {
+  return tr.querySelector(`[name="leg_${which}_time[]"]`);
+}
+
+function isServiceLeg(tr) {
+  const label = legLabelValue(tr).trim().toLowerCase();
+  return label.startsWith("prise de service") || label.startsWith("fin de service");
+}
+
+// Pose l'heure dans un champ voisin ; faux s'il n'y en a pas.
+function linkLegTime(tr, which, minutes) {
+  const input = legTimeInput(tr, which);
+  if (!input) return false;
+  input.value = KentTime.format(minutes);
+  legTimeMemory.set(input, minutes);
+  return true;
+}
+
+function chainForward(tr, minutes) {
+  for (let next = tr.nextElementSibling; next; next = next.nextElementSibling) {
+    if (!linkLegTime(next, "start", minutes) || !isServiceLeg(next)
+        || !linkLegTime(next, "end", minutes)) return;
+  }
+}
+
+function chainBackward(tr, minutes) {
+  for (let prev = tr.previousElementSibling; prev; prev = prev.previousElementSibling) {
+    if (!linkLegTime(prev, "end", minutes) || !isServiceLeg(prev)
+        || !linkLegTime(prev, "start", minutes)) return;
+  }
+}
+
+function onLegTimeChange(input) {
+  if (!window.KentTime) return;
+  const minutes = KentTime.parse(input.value);
+  // Déjà reportée : la même heure revient quand le champ la remet au propre
+  // en le quittant (« 0730 » -> « 07:30 »).
+  if (minutes == null || minutes === legTimeMemory.get(input)) return;
+  legTimeMemory.set(input, minutes);
+  const tr = input.closest("tr");
+  const isEnd = input.name === "leg_end_time[]";
+  if (isEnd) chainForward(tr, minutes);
+  else chainBackward(tr, minutes);
+  // Prise / fin de service : son autre heure suit, et son autre voisin.
+  if (isServiceLeg(tr) && linkLegTime(tr, isEnd ? "start" : "end", minutes)) {
+    if (isEnd) chainBackward(tr, minutes);
+    else chainForward(tr, minutes);
+  }
+  scheduleLegsSummaryUpdate();
+}
+
 // -------------------------------------------- récap Trajets (km / temps)
 // Heures de conduite + amplitude : calculées tout de suite depuis les
 // heures déjà saisies. Kilomètres : pas stockés en base (seule la mini
@@ -935,6 +995,22 @@ function balancePassengerCounts() {
   aggregated.count.title = "Calculé : somme des autres arrêts.";
 }
 
+// Un aéroport : le libellé de l'arrêt le nomme, ou l'adresse de l'adresse
+// prédéfinie qu'il cite. Même règle que utils.is_airport côté serveur.
+const AIRPORT = /\b(aeroport|airport|aerogare|cdg|orly)\b/;
+
+function isAirportStop(stop, label) {
+  const known = window.KentPlaces ? (KentPlaces.find(label) || KentPlaces.find(stop.address)) : null;
+  return [label, known && known.address].some((text) => text && AIRPORT.test(foldPlace(text)));
+}
+
+// La pause d'attente des clients : celle des formulations de pause qui
+// parle d'attente (« Pause + Attente Clients »), à défaut la première.
+function airportPauseLabel() {
+  const labels = pauseLabels();
+  return labels.find((text) => foldPlace(text).includes("attente")) || labels[0] || "Pause + Attente Clients";
+}
+
 function generateLegsFromStops() {
   const stopRows = Array.from(document.querySelectorAll("#stops-body tr"));
   const stops = stopRows.map((tr) => ({
@@ -965,6 +1041,12 @@ function generateLegsFromStops() {
   // les renseigne (elles ne se déduisent pas des arrêts).
   add("", "", veh, `Prise de service - ${DEPOT}`);
   add("", first.time, veh, `${DEPOT}${ARROW}${label(first)}`);
+  // Prise en charge à l'aéroport : une pause d'attente des clients suit
+  // l'arrivée (vol, bagages). Heures à renseigner.
+  if (isAirportStop(first, label(first))) {
+    add("", "", "pause", airportPauseLabel());
+    togglePauseLabel(legsBody.lastElementChild.querySelector('[name="leg_vehicle_id[]"]'));
+  }
   for (let i = 0; i < stops.length - 1; i++) {
     add(stops[i].time, stops[i + 1].time, veh, `${label(stops[i])}${ARROW}${label(stops[i + 1])}`);
   }
@@ -1036,6 +1118,15 @@ document.addEventListener("DOMContentLoaded", () => {
     legsBody.addEventListener("pointerdown", (e) => {
       const grip = e.target.closest(".row-grip");
       if (grip) startRowDrag(grip, e);
+    });
+    // Heures enchaînées : chaque saisie est reportée, même à l'heure déjà
+    // affichée — le voisin s'y recale.
+    const isLegTime = (el) => el.matches('[name="leg_start_time[]"], [name="leg_end_time[]"]');
+    legsBody.addEventListener("focusin", (e) => {
+      if (isLegTime(e.target)) legTimeMemory.delete(e.target);
+    });
+    legsBody.addEventListener("change", (e) => {
+      if (isLegTime(e.target)) onLegTimeChange(e.target);
     });
   }
   initBcClient();

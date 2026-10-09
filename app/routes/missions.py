@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from flask import (
@@ -14,15 +15,15 @@ from app.pdf_service import (
 )
 from app.email_service import (send_mission_email, send_bulk_email,
                                send_followup_email, EmailError)
-from app.places import (find_place, parse_coordinates, place_key, places_for_page, stop_parts,
-                        stop_points, stop_points_for_page)
+from app.places import (find_place, mission_points, mission_points_for_page,
+                        parse_coordinates, place_key, places_for_page, stop_parts)
 from app.routing import (estimate_route, format_duration, add_minutes,
                          build_driver_itinerary_url, build_driver_waze_urls,
                          build_leg_maps_url, build_mission_itinerary_url, leg_places,
                          RoutingError)
 from app.routes.settings import get_address_search_provider
 from app.utils import (
-    DEFAULT_PARTNER_EMAIL_BODY, DEFAULT_PARTNER_EMAIL_SUBJECT, _fold,
+    DEFAULT_PARTNER_EMAIL_BODY, DEFAULT_PARTNER_EMAIL_SUBJECT, LEG_ARROW, _fold,
     balance_passenger_counts, day_label, fmt_date_full, fmt_date_long, fmt_date_short,
     fmt_hours_minutes, fmt_time, is_depot, is_valid_time, legs_distance_summary,
     legs_time_summary, normalize_time, now_paris, parse_iso_date, service_time_range,
@@ -64,6 +65,9 @@ def _parse_legs(form):
     # saisie par mission_form.js) : on la stocke telle quelle plutôt que de
     # rappeler le service d'itinéraire à chaque enregistrement.
     distances = form.getlist("leg_distance_m[]")
+    # Points GPS du départ et de l'arrivée (📍 du formulaire, « lat,lng »).
+    from_points = form.getlist("leg_from_point[]")
+    to_points = form.getlist("leg_to_point[]")
     n = max(len(starts), len(ends), len(vehicle_ids), len(labels))
     legs = []
     for i in range(n):
@@ -79,6 +83,10 @@ def _parse_legs(form):
         # les heures sont laissées vides, remplies à la main par le chauffeur).
         is_service = l.lower().startswith(("prise de service", "fin de service"))
         meters = _at(distances, i).strip()
+        # Un point ne vaut que pour un côté d'un « départ → arrivée ».
+        origin, arrow, destination = l.partition(LEG_ARROW)
+        start_point = _form_point(_at(from_points, i)) if arrow and origin.strip() else None
+        end_point = _form_point(_at(to_points, i)) if arrow and destination.strip() else None
         legs.append({
             "distance_m": int(meters) if meters.isdigit() else None,
             "start_time": s,
@@ -88,6 +96,10 @@ def _parse_legs(form):
             "is_checkpoint": ((bool(s) and s == e) or is_service) and not is_relay,
             "is_relay": is_relay,
             "relay_driver_id": int(rd) if (is_relay and rd and rd.isdigit()) else None,
+            "from_latitude": start_point[0] if start_point else None,
+            "from_longitude": start_point[1] if start_point else None,
+            "to_latitude": end_point[0] if end_point else None,
+            "to_longitude": end_point[1] if end_point else None,
         })
     return legs
 
@@ -338,13 +350,20 @@ def estimate_leg_duration():
 def new_mission():
     if request.method == "POST":
         data = _mission_form_to_data(request.form)
+        quote = _origin_quote(request.form.get("quote_id", type=int))
         error, attachment = _check_form(data)
         if error:
             flash(error, "error")
+            if quote:
+                # Le fichier choisi ne revient pas avec la page : celui du
+                # devis se recharge, comme à l'ouverture.
+                data.update(quote_id=quote["id"], preload_file=_quote_file_preload(quote))
             return render_template("missions/form.html", is_new=True, **_form_context(data))
         mission_id = repo.create_mission(data)
         if attachment:
             repo.add_attachment(mission_id, *attachment)
+        if quote:
+            repo.set_quote_mission(quote["id"], mission_id)
         flash("Ordre de mission créé.", "success")
         return (_created_return_redirect(mission_id)
                 or redirect(url_for("missions.detail_mission", mission_id=mission_id)))
@@ -410,6 +429,108 @@ def _tour_stops(form):
     if len(stops) > 1:
         stops[-1]["stop_type"] = "depose"
     return stops
+
+
+def _origin_quote(quote_id):
+    """Le devis d'où vient le formulaire (champ caché quote_id), ou None."""
+    return repo.get_quote(quote_id) if quote_id else None
+
+
+def _quote_file_preload(quote):
+    """Le plan de ramassage d'un devis, que le formulaire OM charge dans ses
+    pièces jointes (attachment_upload.js) — avec les pages choisies sur le
+    devis. None si le devis n'en a pas."""
+    if not quote.get("file_name"):
+        return None
+    return {"url": url_for("quotes.quote_file", quote_id=quote["id"]),
+            "name": quote["file_name"], "pages": quote.get("file_pages") or ""}
+
+
+def _quote_stops(rows):
+    """Arrêts du Billet Collectif repris d'un devis, dans l'ordre de sa liste.
+
+    - les détours (points de passage glissés sur la carte) et le dépôt ne
+      sont pas des arrêts : ils sont laissés de côté ;
+    - une adresse lue sur le plan Simplon garde ce que le plan disait d'elle
+      — sens, date, heure, voyageurs —, et sa ville et son adresse telles
+      que lues tant que la ligne n'a pas été retouchée ;
+    - sinon l'adresse se répartit entre Ville et Adresse comme celles du
+      Plan de Ramassage (_tour_stops), et sans sens connu le dernier arrêt
+      est une dépose, les autres des prises en charge ;
+    - un point GPS posé sur le devis devient celui de l'arrêt."""
+    stops = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("pass"):
+            continue
+        label = str(row.get("label") or "").strip()
+        if not label or _is_depot_stop(label):
+            continue
+        read = row.get("stop") if isinstance(row.get("stop"), dict) else {}
+        read_line = ", ".join(str(read.get(k) or "").strip() for k in ("address", "city") if read.get(k))
+        if read and read_line == label:
+            street, city = str(read.get("address") or "").strip(), str(read.get("city") or "").strip()
+        else:
+            known = find_place(label)
+            street, city = stop_parts(known) if known else split_address_city(label)
+        point = _form_point(row.get("point"))
+        count = read.get("count")
+        stops.append({
+            "stop_type": read.get("type") if read.get("type") in ("prise_en_charge", "depose") else None,
+            "stop_date": read.get("date") if parse_iso_date(read.get("date")) else "",
+            "stop_time": normalize_time(str(read.get("time") or "").strip()),
+            "address": street, "city": city,
+            "passenger_count": count if isinstance(count, int) and count > 0 else 1,
+            "latitude": point[0] if point else None,
+            "longitude": point[1] if point else None,
+        })
+    if not any(s["stop_type"] for s in stops):
+        for s in stops:
+            s["stop_type"] = "prise_en_charge"
+        if len(stops) > 1:
+            stops[-1]["stop_type"] = "depose"
+    for s in stops:
+        s["stop_type"] = s["stop_type"] or "prise_en_charge"
+    balance_passenger_counts(stops)
+    return stops
+
+
+def _quote_price(price):
+    """Prix HT du devis pour le champ « Prix du transport » : « 1 234,50 € HT »."""
+    if price is None:
+        return ""
+    text = f"{price:,.2f}".replace(",", " ").replace(".", ",")
+    return f"{text} € HT"
+
+
+@bp.route("/nouveau-depuis-devis/<int:quote_id>")
+def new_mission_from_quote(quote_id):
+    """« Transformer en OM » de la page Devis (qui vient d'enregistrer le
+    devis) : le formulaire de création pré-rempli — nom et date de la
+    mission, numéro de navette, arrêts, prix HT —, et le plan de ramassage du devis chargé dans
+    les pièces jointes. Rien n'est enregistré avant la validation du
+    formulaire, qui relie alors le devis à l'ordre de mission créé."""
+    quote = repo.get_quote(quote_id)
+    if not quote:
+        abort(404)
+    try:
+        state = json.loads(quote["data"] or "{}")
+        rows = state.get("rows") or []
+    except (ValueError, AttributeError):
+        state, rows = {}, []
+    mission = _blank_mission(_quote_stops(rows))
+    mission_date = quote.get("mission_date")
+    mission.update(
+        mission_name=quote.get("name") or "",
+        mission_date=mission_date.isoformat() if hasattr(mission_date, "isoformat") else (mission_date or ""),
+        price=_quote_price(quote.get("price")),
+        shuttle_label=str(state.get("shuttle") or "").strip(),
+        quote_id=quote["id"],
+        preload_file=_quote_file_preload(quote),
+    )
+    missing = "le chauffeur" + ("" if mission["mission_date"] else " et la date")
+    flash(f"Ordre de mission pré-rempli depuis le devis « {quote.get('name') or 'sans nom'} » : "
+          f"complétez {missing}, puis enregistrez.", "success")
+    return render_template("missions/form.html", is_new=True, **_form_context(mission))
 
 
 @bp.route("/nouveau-depuis-plan", methods=["POST"])
@@ -512,7 +633,7 @@ def detail_mission(mission_id):
     itinerary_url = None
     if is_admin():
         # Arrêts posés sur la carte : leur point remplace le libellé.
-        points = stop_points(mission["stops"])
+        points = mission_points(mission["stops"], mission["legs"])
         for leg in mission["legs"]:
             leg["route_from"], leg["route_to"] = leg_places(leg) or (None, None)
             leg["maps_url"] = build_leg_maps_url(leg, points)
@@ -527,7 +648,7 @@ def detail_mission(mission_id):
                             google_maps_api_key=GOOGLE_MAPS_API_KEY if is_admin() else "",
                             depot_address=DEPOT_ADDRESS,
                             places=places_for_page() if is_admin() else [],
-                            stop_points=stop_points_for_page(mission["stops"]) if is_admin() else [],
+                            stop_points=mission_points_for_page(mission["stops"], mission["legs"]) if is_admin() else [],
                             linked_missions=linked, embed=embed)
 
 
@@ -846,8 +967,8 @@ def _itinerary_lines(mission):
     l'itinéraire », pour que le chauffeur retrouve la même présentation.
     Liste vide si la mission n'a pas deux lieux de conduite exploitables."""
     legs = mission.get("legs") or []
-    # Arrêts posés sur la carte : le chauffeur est guidé vers leur point.
-    points = stop_points(mission.get("stops"))
+    # Arrêts et trajets posés sur la carte : le chauffeur est guidé vers leur point.
+    points = mission_points(mission.get("stops"), legs)
     maps_url = build_driver_itinerary_url(legs, points)
     if not maps_url:
         return []

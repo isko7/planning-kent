@@ -43,31 +43,28 @@
       <a href="{{ url_for('planning.calendar_view') }}" class="{{ 'active' if request.blueprint == 'planning' }}">Planning</a>
       <a href="{{ url_for('missions.list_missions_view') }}" class="{{ 'active' if request.blueprint == 'missions' }}">Ordres de mission</a>
       {% if is_admin %}
-      {# « Ressources » regroupe Personnel et Véhicules : deux écrans
-         distincts, réunis sous une seule entrée de menu. La pastille
-         d'alerte des contrôles techniques est reprise sur le résumé,
-         sinon elle disparaîtrait tant que le menu est replié. #}
-      <details class="topbar__menu" {{ 'data-current' if request.blueprint in ('drivers', 'vehicles') }}>
-        <summary>Ressources{% if vehicle_ct_alerts %}<span class="topbar__count" title="{{ vehicle_ct_alerts }} contrôle(s) technique(s) à faire sous 30 jours">{{ vehicle_ct_alerts }}</span>{% endif %}</summary>
+      <a href="{{ url_for('quotes.list_quotes_view') }}" class="{{ 'active' if request.blueprint == 'quotes' }}">Devis</a>
+      {# « Paramétrage » : les écrans de référence, rarement ouverts, réunis
+         sous une seule entrée, par groupes séparés d'un trait (personnel et
+         véhicules, clients et partenaires, adresses et templates). <details>
+         plutôt qu'un menu en JS : le repli marche sans script, le script
+         ci-dessous ne sert qu'à refermer le panneau quand on clique
+         ailleurs. La pastille d'alerte des contrôles techniques est reprise
+         sur le résumé, sinon elle disparaîtrait tant que le menu est replié. #}
+      <details class="topbar__menu" {{ 'data-current' if request.blueprint in ('drivers', 'vehicles', 'clients', 'partners', 'addresses', 'templates_admin') }}>
+        <summary>Paramétrage{% if vehicle_ct_alerts %}<span class="topbar__count" title="{{ vehicle_ct_alerts }} contrôle(s) technique(s) à faire sous 30 jours">{{ vehicle_ct_alerts }}</span>{% endif %}</summary>
         <div class="topbar__menu-panel">
           <a href="{{ url_for('drivers.list_drivers_view') }}" class="{{ 'active' if request.blueprint == 'drivers' }}">Personnel</a>
           <a href="{{ url_for('vehicles.list_vehicles_view') }}" class="{{ 'active' if request.blueprint == 'vehicles' }}">Véhicules{% if vehicle_ct_alerts %}<span class="topbar__count" title="{{ vehicle_ct_alerts }} contrôle(s) technique(s) à faire sous 30 jours">{{ vehicle_ct_alerts }}</span>{% endif %}</a>
-        </div>
-      </details>
-      {# Clients et Partenaires sont regroupes sous « Tiers ». <details>
-         plutot qu'un menu en JS : le repli marche sans script, le script
-         ci-dessous ne sert qu'a refermer le panneau quand on clique
-         ailleurs. #}
-      <details class="topbar__menu" {{ 'data-current' if request.blueprint in ('clients', 'partners') }}>
-        <summary>Tiers</summary>
-        <div class="topbar__menu-panel">
+          <div class="topbar__menu-sep" role="separator"></div>
           <a href="{{ url_for('clients.list_clients_view') }}" class="{{ 'active' if request.blueprint == 'clients' }}">Clients</a>
           <a href="{{ url_for('partners.list_partners_view') }}" class="{{ 'active' if request.blueprint == 'partners' }}">Partenaires</a>
+          <div class="topbar__menu-sep" role="separator"></div>
+          <a href="{{ url_for('addresses.list_addresses_view') }}" class="{{ 'active' if request.blueprint == 'addresses' }}">Adresses</a>
+          <a href="{{ url_for('templates_admin.list_templates_view') }}" class="{{ 'active' if request.blueprint == 'templates_admin' }}">Templates</a>
         </div>
       </details>
-      <a href="{{ url_for('addresses.list_addresses_view') }}" class="{{ 'active' if request.blueprint == 'addresses' }}">Adresses</a>
-      <a href="{{ url_for('templates_admin.list_templates_view') }}" class="{{ 'active' if request.blueprint == 'templates_admin' }}">Templates</a>
-      <a href="{{ url_for('tours.planner_view') }}" class="{{ 'active' if request.blueprint == 'tours' }}">Plan de Ramassage</a>
+      <a href="{{ url_for('tours.planner_view') }}" class="{{ 'active' if request.blueprint == 'tours' }}">Plan de ramassage</a>
       {% endif %}
       {% endif %}
     </nav>

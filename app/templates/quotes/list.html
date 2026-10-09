@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Devis{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1>Devis</h1>
+      <div class="sub">{{ quotes|length }} devis enregistré{{ 's' if quotes|length != 1 }}</div>
+    </div>
+    <a href="{{ url_for('quotes.new_quote_view') }}" class="btn btn--primary">+ Nouveau devis</a>
+  </div>
+
+  <div class="card" style="padding:0;">
+    {% if quotes %}
+    <table class="data-table quote-table">
+      <thead>
+        <tr><th>Mission</th><th>Trajet</th><th class="num">Km total</th><th class="num">Prix HT</th>
+          <th class="num">Prix TTC</th><th>Ordre de mission</th><th>Modifié le</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for q in quotes %}
+        <tr>
+          <td>
+            <a href="{{ url_for('quotes.quote_view', quote_id=q.id) }}"><strong>{{ q.name or 'Sans nom' }}</strong></a>
+            {% if q.mission_date %}<div class="muted">{{ q.mission_date | fmt_date_long }}</div>{% endif %}
+          </td>
+          <td>
+            {{ q.route_label or '—' }}
+            <div class="muted">{{ q.stop_count }} adresse{{ 's' if q.stop_count != 1 }}{% if q.file_name %} · 📎 plan{% endif %}</div>
+          </td>
+          <td class="num">{{ '%.1f'|format(q.km_total) | replace('.', ',') ~ ' km' if q.km_total is not none else '—' }}</td>
+          <td class="num">{{ '%.2f'|format(q.price) | replace('.', ',') ~ ' €' if q.price is not none else '—' }}</td>
+          <td class="num">{{ '%.2f'|format(q.price_ttc) | replace('.', ',') ~ ' €' if q.price_ttc is not none else '—' }}</td>
+          <td>
+            {% if q.mission_found %}
+            <a href="{{ url_for('missions.detail_mission', mission_id=q.mission_id) }}">{{ q.mission_reference or 'OM n° ' ~ q.mission_id }}</a>
+            {% else %}<span class="muted">—</span>{% endif %}
+          </td>
+          <td>{{ q.updated_label }}</td>
+          <td class="row-actions">
+            <a href="{{ url_for('quotes.quote_view', quote_id=q.id) }}" class="btn btn--ghost btn--sm">Ouvrir</a>
+            <form method="post" action="{{ url_for('quotes.delete_quote', quote_id=q.id) }}" style="display:inline"
+                  onsubmit="return confirm({{ ('Supprimer le devis « ' ~ (q.name or 'sans nom') ~ ' » ?') | tojson }});">
+              <button type="submit" class="btn btn--ghost btn--sm" style="color:var(--err-text)">Supprimer</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">
+      <div>Aucun devis enregistré pour le moment.</div>
+      <a href="{{ url_for('quotes.new_quote_view') }}" class="btn btn--primary">Faire un devis</a>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="hint" style="margin-top:12px;">
+    Un devis enregistré garde ses adresses, ses tarifs, son dernier calcul et le plan de ramassage chargé.
+    « Transformer en OM », sur le devis, ouvre un ordre de mission pré-rempli avec ce plan en pièce jointe.
+  </div>
+{% endblock %}

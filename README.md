@@ -45,6 +45,9 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   bouton « Générer les trajets depuis les arrêts ». Un décalage uniforme
   ne marcherait pas : les trajets du retour sont ceux de l'aller pris à
   l'envers, leurs heures d'origine n'ont plus de sens dans ce sens-là.
+  L'attente des clients à l'aéroport suit le sens : celle de l'aller (après
+  une prise en charge à l'aéroport) est retirée du retour, où elle suivrait
+  la dépose, et le retour qui commence à l'aéroport reçoit la sienne.
 - **Envoyer l'itinéraire** : sur la fiche d'un OM déjà envoyé à son
   chauffeur, un bouton **jaune, réduit à sa boussole**, à la droite des
   deux envois (bleu pour l'intérim, rouge pour le chauffeur), envoie le
@@ -89,11 +92,13 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   *Missions archivées*, d'où **Désarchiver** la ramène. Rien n'est supprimé
   (colonne `missions.archived_at`), et le planning continue d'afficher les
   missions archivées.
-- **Menus déroulants** : *Ressources* réunit **Personnel** et
-  **Véhicules**, *Tiers* réunit **Clients** et **Partenaires**. Ce ne sont
-  que des regroupements de la barre de navigation — les quatre écrans
-  restent distincts. La pastille d'alerte des contrôles techniques
-  remonte sur « Ressources » tant que le menu est replié.
+- **Barre de navigation** : Planning, Ordres de mission, Devis,
+  *Paramétrage*, Plan de ramassage. *Paramétrage* est un menu déroulant qui
+  réunit les écrans de référence, par groupes séparés d'un trait :
+  **Personnel** et **Véhicules**, **Clients** et **Partenaires**, puis
+  **Adresses** et **Templates**. Ce n'est qu'un regroupement de la barre —
+  les écrans restent distincts. La pastille d'alerte des contrôles
+  techniques remonte sur « Paramétrage » tant que le menu est replié.
 - **Partenaires** : les agences d'intérim (nom, téléphone, email, modèle
   d'email). Une fiche *Personnel* se rattache à l'une d'elles par son champ
   « Intérim ». C'est cette agence qui fournit le destinataire et le texte
@@ -146,10 +151,30 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   kilomètres du formulaire, emails au chauffeur. Il passe avant une adresse
   prédéfinie de même nom. Sur la fiche, un 📍 à côté de l'arrêt ouvre ce
   point dans Google Maps.
+- **Départ et arrivée des trajets** (formulaire d'OM) : en tapant un
+  libellé « départ → arrivée », la recherche d'adresse (adresses
+  prédéfinies, puis Google ou la BAN) porte sur la partie où se trouve le
+  curseur ; une suggestion ne remplace que cette partie, et choisie pour
+  le départ d'un libellé sans flèche, elle ajoute « → » pour enchaîner sur
+  l'arrivée. **📍 Départ** et **📍 Arrivée** posent un point GPS sur la
+  carte, avec le libellé voulu — un point intermédiaire de l'itinéraire
+  qui n'est pas un arrêt. Comme pour un arrêt, le libellé n'est alors plus
+  cherché, et Google Maps, TomTom et Waze reçoivent le point (liens,
+  itinéraire complet, estimations, kilomètres, emails) ; le même lieu cité
+  dans un autre trajet — l'arrivée d'une ligne est souvent le départ de la
+  suivante — reçoit le même point, et le perd avec lui. Les points sont
+  enregistrés sur la ligne (`mission_legs.from_*` / `to_*`), recopiés par
+  la duplication et échangés pour le retour. Rien de tout cela sur une
+  pause, un relais ou une prise / fin de service.
 - **Ordres de mission** : un formulaire unique avec les **arrêts du Billet
   Collectif** (prises en charge / déposes, adresses, horaires, voyageurs) et
   les **trajets de l'Ordre de Mission** (début / fin / véhicule / trajet),
-  avec un bouton « Générer les trajets depuis les arrêts ».
+  avec un bouton « Générer les trajets depuis les arrêts ». Quand le
+  **premier arrêt est un aéroport** (son libellé, ou l'adresse de l'adresse
+  prédéfinie qu'il cite, contient « aéroport », « airport », « aérogare »,
+  « CDG » ou « Orly »), une ligne de **pause « Pause + Attente Clients »**
+  — la formulation de PAUSE_LABELS qui parle d'attente — suit l'arrivée à
+  l'aéroport, heures à renseigner (vol, bagages).
 - **Missions liées** : sur la fiche d'un OM et dans son formulaire, une
   section liste les missions liées (le lien vaut dans les deux sens). Le
   bouton « Lier des missions » ouvre une sélection multiple, les missions au
@@ -179,6 +204,21 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   rien n'est envoyé ailleurs). Chaque adresse est ensuite vérifiée auprès
   de Google ou de la Base Adresse Nationale (réglage « Recherche
   d'adresse ») et remplacée par l'adresse officielle si elle correspond.
+  Le nom du voyageur qui précède souvent l'adresse sur les plans (« Chez Mr
+  Et Mme Migeon 24 Rue Guillon ») est retiré, mais seulement quand le début
+  du lieu se repère sans ambiguïté : un numéro, un type de voie, un mot de
+  lieu-dit (« Lieu-dit », « Hameau », « Le Bourg »…) ou une virgule après le
+  nom. Sinon (« Chez Mme Martin La Bruyère ») l'adresse reste entière, à
+  reprendre à la main. L'en-tête du plan donne aussi la **mission** : sa
+  **date** (« Retour le 12 Octobre 2026 »), son **nom** — le code du circuit
+  des voyageurs (« 26QUEBEC - CIRCUIT QUEBEC… du … au … (n pax) ») suivi de
+  A ou R selon le sens, « 26QUEBEC R » — et le **numéro de navette**
+  (« Véhicule : Navette 2 », 1 s'il est illisible). Ils remplissent les
+  champs de l'OM encore vides ; un champ déjà saisi n'est jamais écrasé.
+  La ligne du circuit et celle des voyageurs qui la suit ne sont plus
+  prises pour la suite de l'adresse. Même lecture sur la page Devis, qui
+  reprend nom, date et numéro de navette (champ « N° de navette » du devis,
+  repris par « Transformer en OM »).
 - **Envoi par email** : au chauffeur + destinataires en copie, objet et corps
   personnalisables, PDF en pièce jointe, historique des envois.
 - **Plusieurs adresses par fiche** : le champ *Email* d'une fiche
@@ -247,6 +287,68 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   sections de l'écran : **Google Maps** (dans le navigateur) ou **TomTom**
   (côté serveur, trafic du moment — sa clé ne sort pas du serveur). Le choix
   est gardé par l'appareil, et grisé s'il manque la clé correspondante.
+- **Devis** (réservé aux administrateurs) : la liste des devis
+  enregistrés (nom et date de la mission, trajet, km total, prix HT et TTC,
+  ordre de mission créé), et **+ Nouveau devis**. Un devis a un **nom de
+  mission** et une **date** (facultative, reprise du plan de ramassage
+  quand il est lu), puis une liste
+  d'adresses — saisies avec la même recherche que les arrêts, adresses
+  prédéfinies comprises, ou **lues sur un plan de ramassage Simplon** (même
+  lecture que le formulaire d'OM : texte du PDF, sinon OCR, puis adresses
+  confirmées auprès de Google ou de la BAN). Des **points GPS** s'y
+  ajoutent (📍, même fenêtre que les arrêts d'un OM : un clic sur la
+  carte, un libellé libre) ; l'itinéraire passe par ces points exacts, à
+  leur place dans la liste. Deux cases, **départ du dépôt** et **retour au
+  dépôt**, cochées par défaut, encadrent la liste. « Calculer le devis »
+  trace le trajet sur une carte Google Maps (par TomTom côté serveur si
+  Google ne répond pas), propose de l'**ouvrir dans Google Maps**, et en
+  tire trois distances : **à vide** (dépôt → 1re adresse et dernière →
+  dépôt, chaque moitié selon sa case), **à charge** (de la 1re à la
+  dernière adresse) et **total** (la somme des deux, telles qu'affichées au
+  dixième de km). Trois tarifs au km : **à charge**, **à vide** et
+  **total**. Le prix km total, s'il est renseigné, l'emporte et s'applique
+  à tous les kilomètres ; sinon le prix additionne km à charge × leur prix
+  et km à vide × le leur, chacun si son tarif est renseigné. Les tarifs
+  appliqués sont signalés sur leur champ et rappelés sous le prix. Ce prix
+  est **hors taxes** ; le **TTC** s'affiche à côté (HT × 1,1, TVA à 10 % du
+  transport de voyageurs), calculé sur le HT arrondi au centime. La **route
+  tracée par Google se glisse** sur la carte, pour passer par une autre :
+  chaque point de passage ainsi ajouté entre dans la liste comme **détour**
+  (« Détour 1 »…, marqué ↝), à sa place, et distances, prix et lien Maps
+  suivent dès que la route est lâchée. Chaque détour est un **rond bleu
+  marqué ×** sur la carte : un clic le retire, un glisser le déplace ; le × de sa ligne et le bouton
+  **Retirer les détours** (retour à la route directe) font de même, et la
+  route se refait aussitôt. Un détour est un point que la route traverse sans s'y
+  arrêter : il ne compte pas comme une adresse, donc ne change pas le
+  partage à vide / à charge, et il est gardé au calcul suivant comme au
+  rechargement (TomTom, qui s'arrête à chaque point, voit ses étapes
+  regroupées par arrêt ; sa route, elle, ne se glisse pas).
+  **Sauvegarder** (sous la carte, et en haut de page) enregistre le devis
+  (table `quotes`) : sa saisie — points
+  GPS, détours, cases du dépôt, tarifs, et pour chaque adresse lue sur le
+  plan, son sens, son heure et ses voyageurs —, le dernier calcul (km et
+  prix HT, pour la liste) et le **plan chargé**, avec les pages choisies.
+  Un devis neuf garde sa saisie sur l'appareil tant qu'il n'est pas
+  enregistré ; enregistré, il prend son adresse (`/devis/<id>`), se rouvre
+  recalculé, plan rechargé dans la page, et signale ses **modifications non
+  enregistrées** (le navigateur demande confirmation avant de les perdre).
+  **Transformer en OM** enregistre le devis puis ouvre le formulaire de
+  création d'ordre de mission **pré-rempli** : nom et date de la mission,
+  prix HT (« 291,36 € HT », modifiable), et les adresses en arrêts du
+  Billet Collectif — sans le dépôt ni les détours ; une adresse lue sur le
+  plan garde son sens, son heure, ses voyageurs, sa ville et son adresse
+  (redécoupées comme au Plan de Ramassage si la ligne a été retouchée),
+  les autres sont réparties entre Ville et Adresse, la dernière en dépose ;
+  un point GPS posé sur le devis devient celui de l'arrêt. Le **plan du
+  devis est chargé dans les pièces jointes** du formulaire (pages choisies
+  comprises, lecture des arrêts disponible) et joint à l'OM à
+  l'enregistrement, qui relie aussi le devis à l'OM créé — le devis et la
+  liste affichent alors un lien vers l'OM, et une seconde transformation
+  demande confirmation. Chauffeur et trajets restent à compléter. **Tout
+  vider** (en haut et sous la carte) remet un devis neuf à zéro — nom,
+  date, plan, adresses, tarifs et résultat, brouillon de l'appareil
+  compris ; sur un devis enregistré, il ouvre un devis vide sans toucher à
+  celui-ci.
 - **Saisie des heures** : tous les champs d'heure de l'application (arrêts et
   trajets d'un OM, étapes et navettes du Plan de Ramassage, fenêtre « Créer le
   retour ») marchent de la même façon. On tape l'heure comme on veut — « 6 »,
@@ -257,6 +359,11 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   dans le champ. Les flèches ↑ / ↓ avancent ou reculent de 5 minutes. Ce sont
   des champs texte et non des `input[type=time]`, qui s'affichent en AM/PM dès
   que l'appareil n'est pas en français.
+  Dans les **trajets d'un OM**, les heures s'enchaînent : une heure de fin
+  saisie devient le début du trajet suivant, une heure de début la fin du
+  précédent — l'heure qui s'y trouvait est remplacée. Une prise ou une fin
+  de service (début = fin) prend ses deux heures d'un bloc et passe au
+  trajet d'à côté.
 - **Mode sombre** : bouton lune / soleil dans la barre du haut. Par défaut,
   l'application suit le réglage clair / sombre de l'appareil ; le choix fait
   avec le bouton est mémorisé par le navigateur (donc par appareil).
@@ -306,7 +413,9 @@ clients        donneurs d'ordre, réutilisables
 templates      gabarits OM/BC (type, html, version, actif)
 missions       un ordre de mission (chauffeur, date, motif, client, statut,
                archived_at : rangée dans l'onglet « Missions archivées »)
-mission_legs   lignes du tableau « Mission » de l'OM
+mission_legs   lignes du tableau « Mission » de l'OM (+ from_latitude /
+               from_longitude, to_latitude / to_longitude : points GPS du
+               départ et de l'arrivée posés sur la carte)
 mission_stops  lignes du tableau du BC (+ latitude / longitude : point GPS
                posé sur la carte, qui remplace le libellé pour les itinéraires)
 attachments    fichiers joints (contenu binaire + position d'insertion)
@@ -317,6 +426,11 @@ partners       agences d'intérim : coordonnées + modèle d'email de l'envoi
                groupé. Rattachées au personnel par crew.partner_id
 addresses      adresses prédéfinies : nom (utilisé comme « Dépôt KENT »),
                adresse, coordonnées GPS (latitude / longitude, facultatives)
+quotes         devis enregistrés : nom et date de la mission, saisie de la
+               page en JSON (data), dernier calcul (km_empty, km_loaded,
+               km_total, price HT), plan de ramassage (file_* : nom, type,
+               contenu, pages choisies) et mission_id (dernier OM créé
+               depuis le devis)
 ```
 
 Détail complet dans `app/db.py` (`SCHEMA_STATEMENTS`). Les bases déjà en

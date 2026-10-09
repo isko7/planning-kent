@@ -29,7 +29,7 @@ import re
 import time
 
 from app import repo
-from app.utils import _fold, split_address_city, stop_place_label
+from app.utils import LEG_ARROW, _fold, split_address_city, stop_place_label
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +95,23 @@ def parse_coordinates(text):
     return round(lat, 6), round(lng, 6)
 
 
+# Un libellé qui n'est que des coordonnées : « 48.4512,1.4623 », points
+# décimaux obligatoires. Volontairement strict — « 12 rue X, 45 » ne doit pas
+# passer pour un point du globe. C'est ce qu'envoie la page Devis pour un
+# point posé sur la carte.
+_COORDINATES_ONLY = re.compile(r"^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$")
+
+
+def coordinates_in(text):
+    """(lat, lng) si le texte n'est que des coordonnées en degrés décimaux
+    (« 48.4512,1.4623 »), None sinon."""
+    match = _COORDINATES_ONLY.match(text or "")
+    if not match:
+        return None
+    lat, lng = float(match.group(1)), float(match.group(2))
+    return (lat, lng) if -90 <= lat <= 90 and -180 <= lng <= 180 else None
+
+
 def stop_points(stops):
     """Points GPS posés à la main sur les arrêts d'une mission, par libellé :
     {clé : (lat, lng)}. Un arrêt y figure sous le libellé que les trajets
@@ -121,6 +138,40 @@ def stop_points_for_page(stops):
              "lat": float(stop["latitude"]), "lng": float(stop["longitude"])}
             for stop in stops or []
             if stop.get("latitude") is not None and stop.get("longitude") is not None]
+
+
+def _leg_ends(legs):
+    """(libellé, (lat, lng)) de chaque départ ou arrivée de trajet dont le
+    point GPS a été posé sur la carte (formulaire OM, 📍 Départ / Arrivée)."""
+    for leg in legs or []:
+        origin, arrow, destination = (leg.get("label") or "").partition(LEG_ARROW)
+        if not arrow:
+            continue
+        for label, prefix in ((origin, "from"), (destination, "to")):
+            lat, lng = leg.get(f"{prefix}_latitude"), leg.get(f"{prefix}_longitude")
+            if label.strip() and lat is not None and lng is not None:
+                yield label.strip(), (float(lat), float(lng))
+
+
+def mission_points(stops, legs):
+    """Tous les points GPS posés à la main sur une mission, par libellé :
+    ceux des départs et arrivées de ses trajets (un point de passage qui
+    n'est pas un arrêt), puis ceux de ses arrêts (stop_points). C'est le
+    `points` que reçoivent les fonctions d'itinéraire de routing.py."""
+    points = {}
+    for label, point in _leg_ends(legs):
+        points.setdefault(place_key(label), point)
+    for key, point in stop_points(stops).items():
+        points.setdefault(key, point)
+    return points
+
+
+def mission_points_for_page(stops, legs):
+    """Les mêmes, pour le navigateur (#kent-stop-points) : départs et
+    arrivées des trajets d'abord, comme mission_points."""
+    return ([{"label": label, "address": label, "lat": point[0], "lng": point[1]}
+             for label, point in _leg_ends(legs)]
+            + stop_points_for_page(stops))
 
 
 def _entry(row):
@@ -197,15 +248,18 @@ def find_place(label):
 
 
 def place_point(label, points=None):
-    """(lat, lng) enregistrés pour ce libellé, ou None — lieu inconnu, ou
-    adresse prédéfinie sans coordonnées GPS. `points` : ceux des arrêts de
-    la mission (stop_points), consultés en premier."""
+    """(lat, lng) connus pour ce libellé, ou None — lieu inconnu, ou adresse
+    prédéfinie sans coordonnées GPS. Dans l'ordre : les points des arrêts de
+    la mission (`points`, voir stop_points), les adresses prédéfinies, puis
+    un libellé qui n'est lui-même que des coordonnées (coordinates_in)."""
     if points:
         point = points.get(place_key(label))
         if point:
             return point
     entry = find_place(label)
-    return entry["point"] if entry else None
+    if entry:
+        return entry["point"]
+    return coordinates_in(label)
 
 
 def places_for_page():

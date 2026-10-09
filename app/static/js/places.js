@@ -13,7 +13,9 @@
 //
 // Un arrêt dont le point a été posé sur la carte passe avant tout : son
 // libellé (« Ville, Adresse », ou l'adresse seule) est libre, et c'est ce
-// point que Google reçoit — comme places.stop_points côté serveur.
+// point que Google reçoit — comme places.stop_points côté serveur. De même
+// pour le départ ou l'arrivée d'un trajet posé sur la carte (leg_places.js,
+// places.mission_points), qui passe même avant les arrêts.
 //
 // Google reçoit alors, à la place du nom, les coordonnées GPS (le point
 // exact) ou à défaut l'adresse enregistrée — comme « Dépôt KENT » cède
@@ -28,6 +30,9 @@ window.KentPlaces = (function () {
   let list = null;
   let stopList = null;
   let stopSource = null;
+  // D'autres points lus dans la page au fil de la saisie (départs et
+  // arrivées des trajets), consultés avant ceux des arrêts.
+  const pointSources = [];
 
   function readJson(id) {
     const data = document.getElementById(id);
@@ -47,13 +52,19 @@ window.KentPlaces = (function () {
   // les lit dans ses lignes au fil de la saisie (setStopPoints) ; la fiche
   // les reçoit tout faits (#kent-stop-points).
   function stopPoints() {
-    if (stopSource) return stopSource() || [];
+    if (stopSource || pointSources.length) {
+      return pointSources.concat(stopSource ? [stopSource] : []).flatMap((source) => source() || []);
+    }
     if (stopList === null) stopList = readJson("kent-stop-points");
     return stopList;
   }
 
   function setStopPoints(source) {
     stopSource = source;
+  }
+
+  function addPoints(source) {
+    pointSources.push(source);
   }
 
   // Même clé que places.place_key() : minuscules, sans accents, un seul
@@ -185,6 +196,7 @@ window.KentPlaces = (function () {
   }
 
   return {
-    all, find, forUrl, forApi, point, suggest, stopParts, setStopPoints, parsePoint, formatPoint,
+    all, find, forUrl, forApi, point, suggest, stopParts, setStopPoints, addPoints, parsePoint, formatPoint,
+    key,
   };
 })();

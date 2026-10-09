@@ -30,6 +30,7 @@ def create_app():
     from app.routes.missions import bp as missions_bp
     from app.routes.planning import bp as planning_bp
     from app.routes.tours import bp as tours_bp
+    from app.routes.quotes import bp as quotes_bp
     from app.routes.templates_admin import bp as templates_bp
     from app.routes.admin import bp as admin_bp
     from app.routes.settings import bp as settings_bp
@@ -43,6 +44,7 @@ def create_app():
     app.register_blueprint(missions_bp)
     app.register_blueprint(planning_bp)
     app.register_blueprint(tours_bp)
+    app.register_blueprint(quotes_bp)
     app.register_blueprint(templates_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(settings_bp)

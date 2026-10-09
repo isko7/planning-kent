@@ -159,6 +159,14 @@ SCHEMA_STATEMENTS = [
         -- d'itinéraire au moment de l'enregistrement (formulaire OM).
         -- NULL = non estimée (libellé libre, point de contrôle...).
         distance_m INT NULL,
+        -- Points GPS du départ et de l'arrivée d'un trajet « A → B », posés
+        -- sur une carte (bouton 📍 du formulaire) : ils remplacent le
+        -- libellé pour les itinéraires (voir app/places.py:leg_points).
+        -- NULL = aucun.
+        from_latitude DOUBLE NULL,
+        from_longitude DOUBLE NULL,
+        to_latitude DOUBLE NULL,
+        to_longitude DOUBLE NULL,
         KEY idx_legs_mission (mission_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     """,
@@ -268,6 +276,33 @@ SCHEMA_STATEMENTS = [
         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     """,
+    # Devis enregistrés (page Devis). `data` : la saisie de la page en JSON —
+    # adresses, points GPS, détours, cases du dépôt, tarifs, arrêts lus sur
+    # le plan (heure, sens, voyageurs) —, relue telle quelle par quote.js.
+    # Distances et prix HT du dernier calcul en colonnes, pour la liste. Le
+    # plan de ramassage chargé (PDF ou image) est gardé avec ses pages
+    # choisies, et repart dans l'ordre de mission créé depuis le devis
+    # (mission_id : le dernier créé). Dates en heure de Paris : elles ne
+    # servent qu'à l'affichage.
+    """
+    CREATE TABLE IF NOT EXISTS quotes (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(255) NULL,
+        mission_date DATE NULL,
+        data LONGTEXT NOT NULL,
+        km_empty DOUBLE NULL,
+        km_loaded DOUBLE NULL,
+        km_total DOUBLE NULL,
+        price DOUBLE NULL,
+        file_name VARCHAR(255) NULL,
+        file_type VARCHAR(120) NULL,
+        file_content LONGBLOB NULL,
+        file_pages VARCHAR(255) NULL,
+        mission_id INT NULL,
+        created_at DATETIME NOT NULL,
+        updated_at DATETIME NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    """,
 ]
 
 
@@ -313,6 +348,10 @@ MIGRATIONS = [
     "ALTER TABLE missions ADD COLUMN price_hidden TINYINT(1) NOT NULL DEFAULT 0",
     "ALTER TABLE mission_stops ADD COLUMN latitude DOUBLE NULL",
     "ALTER TABLE mission_stops ADD COLUMN longitude DOUBLE NULL",
+    "ALTER TABLE mission_legs ADD COLUMN from_latitude DOUBLE NULL",
+    "ALTER TABLE mission_legs ADD COLUMN from_longitude DOUBLE NULL",
+    "ALTER TABLE mission_legs ADD COLUMN to_latitude DOUBLE NULL",
+    "ALTER TABLE mission_legs ADD COLUMN to_longitude DOUBLE NULL",
 ]
 
 # Elargissements de colonnes existantes. Contrairement aux ALTER ... ADD

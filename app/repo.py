@@ -8,10 +8,11 @@ là pour découpler les templates du pilote.
 """
 import re
 from datetime import datetime, date
-from app.config import PINNED_CLIENT_NAME
+from app.config import PAUSE_LABELS, PINNED_CLIENT_NAME
 from app.db import get_db
-from app.utils import (legs_time_summary, now_paris, parse_iso_date,
-                       reschedule_stops, retime_legs_from_stops)
+from app.utils import (airport_pause_label, is_airport, legs_time_summary, now_paris,
+                       parse_iso_date, place_airport_pause, reschedule_stops,
+                       retime_legs_from_stops, stop_place_label)
 
 
 def row_to_dict(row):
@@ -397,6 +398,88 @@ def delete_address(address_id):
         db.execute("DELETE FROM addresses WHERE id = ?", (address_id,))
 
 
+# ------------------------------------------------------------------- devis
+# Le fichier du plan (file_content) n'est lu que par get_quote_file : la
+# liste et la page n'en ont pas besoin.
+_QUOTE_COLUMNS = """q.id, q.name, q.mission_date, q.data, q.km_empty, q.km_loaded, q.km_total,
+    q.price, q.file_name, q.file_type, q.file_pages, q.mission_id, q.created_at, q.updated_at,
+    m.id AS mission_found, m.reference AS mission_reference"""
+
+
+def list_quotes():
+    with get_db() as db:
+        return rows_to_dicts(db.execute(
+            f"""SELECT {_QUOTE_COLUMNS} FROM quotes q
+                LEFT JOIN missions m ON m.id = q.mission_id
+                ORDER BY q.updated_at DESC, q.id DESC"""
+        ).fetchall())
+
+
+def get_quote(quote_id):
+    with get_db() as db:
+        return row_to_dict(db.execute(
+            f"""SELECT {_QUOTE_COLUMNS} FROM quotes q
+                LEFT JOIN missions m ON m.id = q.mission_id WHERE q.id = ?""", (quote_id,)
+        ).fetchone())
+
+
+def get_quote_file(quote_id):
+    with get_db() as db:
+        return row_to_dict(db.execute(
+            "SELECT file_name, file_type, file_content, file_pages FROM quotes WHERE id = ?", (quote_id,)
+        ).fetchone())
+
+
+def _quote_values(data):
+    return (data["name"], data["mission_date"], data["data"], data["km_empty"], data["km_loaded"],
+            data["km_total"], data["price"])
+
+
+def create_quote(data, file=None):
+    """`file` : (nom, type, contenu, pages) du plan chargé, ou None."""
+    now = now_paris().strftime("%Y-%m-%d %H:%M:%S")
+    file = file or (None, None, None, None)
+    with get_db() as db:
+        cur = db.execute(
+            """INSERT INTO quotes (name, mission_date, data, km_empty, km_loaded, km_total, price,
+               file_name, file_type, file_content, file_pages, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            _quote_values(data) + tuple(file) + (now, now),
+        )
+        return cur.lastrowid
+
+
+def update_quote(quote_id, data, file=None, pages=None):
+    """`file` : un nouveau plan (nom, type, contenu, pages), qui remplace
+    l'ancien ; None garde le plan enregistré, dont `pages` (si donné) met à
+    jour les pages choisies."""
+    now = now_paris().strftime("%Y-%m-%d %H:%M:%S")
+    with get_db() as db:
+        db.execute(
+            """UPDATE quotes SET name=?, mission_date=?, data=?, km_empty=?, km_loaded=?,
+               km_total=?, price=?, updated_at=? WHERE id=?""",
+            _quote_values(data) + (now, quote_id),
+        )
+        if file:
+            db.execute(
+                "UPDATE quotes SET file_name=?, file_type=?, file_content=?, file_pages=? WHERE id=?",
+                tuple(file) + (quote_id,),
+            )
+        elif pages is not None:
+            db.execute("UPDATE quotes SET file_pages=? WHERE id=? AND file_content IS NOT NULL",
+                       (pages, quote_id))
+
+
+def set_quote_mission(quote_id, mission_id):
+    with get_db() as db:
+        db.execute("UPDATE quotes SET mission_id=? WHERE id=?", (mission_id, quote_id))
+
+
+def delete_quote(quote_id):
+    with get_db() as db:
+        db.execute("DELETE FROM quotes WHERE id = ?", (quote_id,))
+
+
 # -------------------------------------------------------------- templates
 def list_templates(type_=None):
     with get_db() as db:
@@ -779,10 +862,24 @@ def _copy_base_fields(src):
     }
 
 
+_LEG_POINT_FIELDS = ("from_latitude", "from_longitude", "to_latitude", "to_longitude")
+
+
 def _copy_leg(l):
     return {"start_time": l["start_time"], "end_time": l["end_time"], "vehicle_id": l["vehicle_id"],
             "label": l["label"], "is_checkpoint": l["is_checkpoint"], "is_relay": l.get("is_relay"),
-            "relay_driver_id": l.get("relay_driver_id"), "distance_m": l.get("distance_m")}
+            "relay_driver_id": l.get("relay_driver_id"), "distance_m": l.get("distance_m"),
+            **{field: l.get(field) for field in _LEG_POINT_FIELDS}}
+
+
+def _reverse_leg(l):
+    """Trajet du retour : libellé retourné, et les points GPS du départ et
+    de l'arrivée échangés avec lui."""
+    return _copy_leg(l) | {
+        "label": _reverse_leg_label(l["label"]),
+        "from_latitude": l.get("to_latitude"), "from_longitude": l.get("to_longitude"),
+        "to_latitude": l.get("from_latitude"), "to_longitude": l.get("from_longitude"),
+    }
 
 
 def _copy_stop(s):
@@ -839,6 +936,16 @@ def _swap_direction_suffix(name):
     return f"{prefix or ''}{sep or ''}{_DIRECTION_SWAP[letter]}"
 
 
+def _stop_is_airport(stop):
+    """Arrêt dans un aéroport : son libellé le dit, ou l'adresse de
+    l'adresse prédéfinie qu'il cite (« Terminal 2E » -> « Aéroport de
+    Paris-Charles de Gaulle… »)."""
+    from app.places import find_place  # import local : app.places importe repo
+    label = stop_place_label(stop)
+    known = find_place(label) or find_place(stop.get("address") or "")
+    return is_airport(label, known["address"] if known else "")
+
+
 def create_return_mission(mission_id, start_date=None, start_time=None):
     """Crée le trajet retour : arrêts et trajets dans l'ordre inverse,
     prise en charge <-> dépose inversées, libellés de trajet retournés
@@ -859,8 +966,7 @@ def create_return_mission(mission_id, start_date=None, start_time=None):
         return None
     data = _copy_base_fields(src)
     data["mission_name"] = _swap_direction_suffix(data.get("mission_name"))
-    data["legs"] = [_copy_leg(l) | {"label": _reverse_leg_label(l["label"])}
-                     for l in reversed(src["legs"])]
+    data["legs"] = [_reverse_leg(l) for l in reversed(src["legs"])]
     data["stops"] = [_copy_stop(s) | {"stop_type": _STOP_TYPE_SWAP.get(s["stop_type"], s["stop_type"])}
                       for s in reversed(src["stops"])]
     if reschedule_stops(data["stops"], start_date, start_time) is not None:
@@ -868,6 +974,9 @@ def create_return_mission(mission_id, start_date=None, start_time=None):
     # Recalé même sans date saisie : dans les deux cas les arrêts sont la
     # seule source d'heures cohérente pour le sens retour.
     retime_legs_from_stops(data["legs"], data["stops"])
+    # L'attente des clients suit la prise en charge à l'aéroport, pas la
+    # dépose : elle change de place avec le sens.
+    place_airport_pause(data["legs"], data["stops"], _stop_is_airport, airport_pause_label(PAUSE_LABELS))
     # L'aller et son retour sont liés d'office (section « Missions liées »).
     data["linked_mission_ids"] = [mission_id]
     return create_mission(data)
@@ -914,12 +1023,13 @@ def _replace_legs(db, mission_id, legs):
     for i, leg in enumerate(legs):
         db.execute(
             """INSERT INTO mission_legs (mission_id, position, start_time, end_time, vehicle_id,
-               label, is_checkpoint, is_relay, relay_driver_id, distance_m)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               label, is_checkpoint, is_relay, relay_driver_id, distance_m,
+               from_latitude, from_longitude, to_latitude, to_longitude)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (mission_id, i, leg["start_time"], leg["end_time"], leg.get("vehicle_id") or None,
              leg["label"], 1 if leg.get("is_checkpoint") else 0,
              1 if leg.get("is_relay") else 0, leg.get("relay_driver_id") or None,
-             leg.get("distance_m")),
+             leg.get("distance_m"), *(leg.get(field) for field in _LEG_POINT_FIELDS)),
         )
 
 

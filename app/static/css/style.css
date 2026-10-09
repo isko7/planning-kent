@@ -160,6 +160,9 @@ a:hover { text-decoration: underline; }
   background: var(--chrome); box-shadow: 0 14px 28px rgba(0,0,0,.35);
 }
 .topbar__menu-panel a { display: block; }
+/* Séparateur du panneau « Paramétrage » : il regroupe ses liens sans
+   sous-menu dans le sous-menu. */
+.topbar__menu-sep { height: 1px; margin: 6px 8px; background: rgba(255,255,255,.12); }
 /* `.topbar__nav` défile horizontalement (voir plus bas) : ce défilement
    rognerait le panneau déroulé. On lève le rognage le temps de l'ouverture. */
 .topbar__nav:has(.topbar__menu[open]) { overflow: visible; }
@@ -468,6 +471,11 @@ table.edit-rows td { position: relative; }
 }
 .stop-point-btn:hover { filter: none; opacity: 1; }
 .stop-point-btn.is-set { filter: none; opacity: 1; background: var(--blue-bg); border-color: var(--blue); }
+/* Trajet d'un OM : la boîte de suggestions se pose sous le libellé (et non
+   sous les boutons qui le suivent) ; 📍 Départ / Arrivée marqués quand le
+   côté a son point GPS. */
+.leg-label { position: relative; }
+.leg-point-btn.is-set { background: var(--blue-bg); border-color: var(--blue); color: var(--blue-text); }
 .stop-point-link { margin-left: 4px; text-decoration: none; }
 
 /* Fenêtre « Point GPS de l'arrêt » (missions/_stop_point_dialog.html). */
@@ -495,6 +503,8 @@ table.edit-rows td { position: relative; }
 .point-dialog__body { flex: 1; overflow-y: auto; padding: 4px 20px 8px; }
 .point-dialog__body > .hint { margin: -6px 0 12px; font-size: 12.5px; color: var(--muted); }
 .point-dialog__map { height: min(46vh, 380px); margin: 0 0 14px; }
+/* Sans champ Ville (page Devis), le libellé prend toute la largeur. */
+.point-dialog .form-grid:has(> [hidden]) { grid-template-columns: 1fr; }
 .point-dialog__error { margin: 10px 0 0; color: var(--err-text); font-weight: 700; font-size: 13px; }
 .point-dialog__foot {
   display: flex; align-items: center; justify-content: flex-end; gap: 10px;
@@ -1484,6 +1494,54 @@ input.shuttle-stop__pax { flex: none; width: 76px; text-align: center; }
 /* Choix du fournisseur d'itinéraire (Plan de Ramassage). */
 .route-provider { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-soft); }
 .route-provider select { width: auto; padding: 7px 9px; font-size: 13px; }
+
+/* ------------------------------------------------------------ devis */
+/* Page Devis (quote.js) : les trois distances côte à côte, puis le prix,
+   et la pastille qui dit quel tarif au km s'applique. */
+.quote-figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 12px; }
+.quote-figure, .quote-price {
+  display: flex; flex-direction: column; gap: 2px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-alt);
+}
+.quote-figure strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.quote-figure__label {
+  font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; color: var(--muted);
+}
+.quote-figure__hint { font-size: 12px; color: var(--muted); }
+.quote-price { margin-bottom: 16px; border-color: var(--red); }
+.quote-price__amounts { display: flex; align-items: baseline; gap: 4px 28px; flex-wrap: wrap; }
+.quote-price__amount { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.quote-price__ttc { font-size: 22px; font-weight: 700; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.quote-price__ttc[hidden] { display: none; }
+.quote-price__tax { font-size: 13px; font-weight: 700; color: var(--muted); }
+.quote-price__vat { font-size: 12px; font-weight: 400; color: var(--muted); }
+.quote-price__basis { font-size: 13px; color: var(--ink-soft); }
+.quote-applied {
+  display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 20px;
+  background: var(--ok-bg); color: var(--ok-text); vertical-align: 1px;
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px;
+}
+.quote-applied[hidden] { display: none; }
+/* Détour (route glissée sur la carte) : un point de passage, pas un arrêt. */
+.tour-stop.is-pass .tour-stop__rank { background: var(--blue-bg); color: var(--blue-text); }
+.tour-stop.is-pass .quote-stop__address { font-style: italic; }
+.quote-depot { display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; margin-bottom: 6px; }
+.quote-depot .checkbox-field { font-size: 14px; font-weight: 600; cursor: pointer; }
+.quote-depot .hint { font-size: 12px; color: var(--muted); }
+input.is-invalid { border-color: var(--err-text); background: var(--err-bg); }
+@media (max-width: 720px) { .quote-figures { grid-template-columns: 1fr; } }
+/* Devis : nom, date et numéro de navette de la mission — le nom prend la place. */
+.quote-mission { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 720px) { .quote-mission { grid-template-columns: 1fr; } }
+/* Devis : les boutons sous la carte, avec l'état d'enregistrement. */
+.quote-actions { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin: -4px 0 20px; }
+/* Devis : enregistré ou non (sous le nom de la mission et sous la carte). */
+.quote-saved-state { font-size: 13px; color: var(--muted); }
+.quote-saved-state.is-dirty { color: var(--warn-text); font-weight: 600; }
+.quote-saved-state.is-error { color: var(--err-text); font-weight: 600; }
+/* Liste des devis : montants alignés à droite, sans retour à la ligne. */
+.quote-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.quote-table td .muted { font-size: 12.5px; }
 @media (max-width: 720px) {
   .route-provider { flex: 1 1 100%; justify-content: space-between; }
   .route-provider select { flex: 1; margin-left: 10px; }

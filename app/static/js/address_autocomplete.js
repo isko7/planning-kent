@@ -68,19 +68,35 @@ window.KentAddress = (function () {
     });
   }
 
-  // Liste uniforme : { label, street, postcode, city, lat, lng, details() }.
-  // `details()` complète voie / code postal / commune / position quand le
-  // fournisseur ne les donne pas d'avance (Google) ; il rend l'item tel quel
-  // sinon.
+  // Précision d'une suggestion Google, dans les termes de la BAN.
+  function googleKind(types) {
+    if (types.includes("street_address") || types.includes("premise")) return "housenumber";
+    if (types.includes("route")) return "street";
+    if (types.includes("locality") || types.includes("postal_code")) return "municipality";
+    return "place";
+  }
+
+  // Liste uniforme : { label, name, street, postcode, city, kind, lat, lng,
+  // details() }. `name` : la voie (ou le lieu) sans la commune ; `kind` : la
+  // précision du résultat, dans les termes de la BAN (housenumber, street,
+  // municipality…) — c'est ce que lit la vérification des adresses d'un plan
+  // (stops_ocr.js). `details()` complète voie / code postal / commune /
+  // position quand le fournisseur ne les donne pas d'avance (Google) ; il
+  // rend l'item tel quel sinon.
   async function suggest(query, provider) {
     if (provider === "google" && googleReady()) {
       return (await predictions(query)).slice(0, 5).map((p) => {
         const parts = p.structured_formatting || {};
+        const kind = googleKind(p.types || []);
         const item = {
           label: p.description,
+          name: parts.main_text || p.description,
           street: parts.main_text || p.description,
           postcode: "",
-          city: (parts.secondary_text || "").split(",")[0].trim(),
+          // Pour une commune, son nom est le titre de la suggestion.
+          city: kind === "municipality" ? (parts.main_text || "")
+            : (parts.secondary_text || "").split(",")[0].trim(),
+          kind,
           lat: null,
           lng: null,
           details: async () => Object.assign({}, item, await placeDetails(p.place_id) || {}),
@@ -95,9 +111,11 @@ window.KentAddress = (function () {
         const point = (f.geometry && f.geometry.coordinates) || [];  // [longitude, latitude]
         const item = {
           label: props.label,
+          name: props.name || props.label,
           street: props.name || props.label,
           postcode: props.postcode || "",
           city: props.city || "",
+          kind: props.type || "",
           lat: point.length === 2 ? point[1] : null,
           lng: point.length === 2 ? point[0] : null,
           details: async () => item,
@@ -157,6 +175,8 @@ window.KentAddress = (function () {
   // Pose la boîte de suggestions sous `input` (son parent doit être en
   // position relative) et appelle `onPick` avec l'adresse choisie.
   // `options.places` : proposer d'abord les adresses prédéfinies.
+  // `options.skip()` : vrai quand le champ ne doit rien proposer — un point
+  // GPS posé sur la carte en fait un libellé libre (page Devis).
   function attach(input, options) {
     const provider = () => (typeof options.provider === "function" ? options.provider() : options.provider);
     let timer = null;
@@ -169,11 +189,13 @@ window.KentAddress = (function () {
       options.onPick(item);
     }
 
+    // `options.query` : la partie du champ à chercher, quand le champ en
+    // contient plusieurs (le départ ou l'arrivée d'un libellé de trajet).
     async function show() {
-      const query = input.value.trim();
+      const query = (options.query ? options.query() : input.value).trim();
       const search = ++searches;
       closeAll();
-      if (query.length < 3) return;
+      if (query.length < 3 || (options.skip && options.skip())) return;
       const box = document.createElement("div");
       box.className = "addr-suggestions";
       // Les adresses prédéfinies sont dans la page : elles s'affichent tout

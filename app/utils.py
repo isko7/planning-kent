@@ -482,6 +482,68 @@ def retime_legs_from_stops(legs, stops):
         precedent = arrivee
 
 
+# Un aéroport, dans un libellé d'arrêt ou dans l'adresse d'une adresse
+# prédéfinie. Même règle que mission_form.js:isAirportStop.
+_AIRPORT = re.compile(r"\b(aeroport|airport|aerogare|cdg|orly)\b")
+
+
+def is_airport(*texts):
+    """Vrai si l'un des textes nomme un aéroport (« Aéroport CDG T2 »,
+    « AEROPORT PARIS ORLY T3 », « Orly T3 »…), casse et accents mis à part."""
+    return any(_AIRPORT.search(_fold(text)) for text in texts if text)
+
+
+def airport_pause_label(labels):
+    """Libellé de la pause d'attente des clients à l'aéroport : celle des
+    formulations de pause (PAUSE_LABELS) qui parle d'attente, à défaut la
+    première."""
+    for label in labels or []:
+        if "attente" in _fold(label):
+            return label
+    return (labels or ["Pause + Attente Clients"])[0]
+
+
+def place_airport_pause(legs, stops, is_airport_stop, pause_label):
+    """La pause d'attente des clients suit l'arrivée au premier arrêt quand
+    c'est un aéroport (vol, bagages) — comme le bouton « Générer les trajets
+    depuis les arrêts ». Pour le trajet retour, fait de l'aller retourné :
+    l'attente de l'aller, qui suivait sa prise en charge à l'aéroport, se
+    retrouve derrière la dépose finale à l'aéroport et n'a plus lieu d'être ;
+    elle est retirée, et une autre est posée si le premier arrêt du retour
+    est un aéroport. Heures vides, à renseigner. Modifie `legs` sur place.
+
+    `is_airport_stop(stop)` : l'arrêt est-il un aéroport."""
+    if not stops:
+        return
+
+    def arrives_at(leg, stop):
+        origin, arrow, destination = (leg.get("label") or "").partition(LEG_ARROW)
+        return bool(arrow) and _place_key(destination) == _place_key(stop_place_label(stop))
+
+    def is_wait(leg):
+        return (not leg.get("vehicle_id") and not leg.get("is_relay")
+                and _fold(leg.get("label")) == _fold(pause_label))
+
+    last, first = stops[-1], stops[0]
+    if is_airport_stop(last):
+        for i in range(len(legs) - 2, -1, -1):
+            if arrives_at(legs[i], last):
+                if is_wait(legs[i + 1]):
+                    del legs[i + 1]
+                break
+    if is_airport_stop(first):
+        for i, leg in enumerate(legs):
+            if arrives_at(leg, first):
+                if not (i + 1 < len(legs) and is_wait(legs[i + 1])):
+                    legs.insert(i + 1, {
+                        "start_time": "", "end_time": "", "vehicle_id": None, "label": pause_label,
+                        "is_checkpoint": False, "is_relay": False, "relay_driver_id": None,
+                        "distance_m": None, "from_latitude": None, "from_longitude": None,
+                        "to_latitude": None, "to_longitude": None,
+                    })
+                break
+
+
 def balance_passenger_counts(stops):
     """Équilibre le nombre de voyageurs des arrêts du Billet Collectif.
 

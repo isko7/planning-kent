@@ -1,5 +1,8 @@
-// Lecture des arrêts (Billet Collectif) sur la page choisie d'une pièce
-// jointe — formulaire OM uniquement (voir missions/_attachments.html).
+// Lecture des arrêts d'un plan de ramassage / dépose (PDF ou image), sur la
+// page choisie. Partagée par le formulaire OM (pièces jointes, voir
+// missions/_attachments.html) et la page Devis (quote.js) :
+// KentStopsReader.read() rend les arrêts lus, KentStopsReader.verify()
+// confirme leurs adresses auprès d'un fournisseur de recherche d'adresse.
 //
 // Deux sources, dans cet ordre :
 // - le texte du PDF, quand il en contient vraiment : exact et immédiat ;
@@ -9,47 +12,28 @@
 //   envoyé à un service extérieur, seul le moteur est téléchargé, au
 //   premier usage.
 //
-// Fonctions reprises d'ailleurs : addRow, balancePassengerCounts et la
-// recherche d'adresse (fetchAddressSuggestions, addressProvider,
-// googleAvailable) de mission_form.js ; waitForPdfJs de pdf_viewer.js.
-(function () {
-  const box = document.querySelector("[data-stops-ocr]");
-  const fileInput = document.getElementById("attach-file");
-  if (!box || !fileInput) return;
-
-  const runBtn = box.querySelector("[data-stops-ocr-run]");
-  const status = box.querySelector("[data-stops-ocr-status]");
-  const pagesInput = document.getElementById("attach-pages");
-
+// waitForPdfJs vient de pdf_viewer.js.
+window.KentStopsReader = (function () {
   const TESSERACT_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
   // Page rendue à ~180 dpi : texte net pour l'OCR, lu en une à deux secondes.
   const RENDER_SCALE = 2.5;
-
-  function say(text, isError) {
-    status.textContent = text;
-    status.classList.toggle("is-error", !!isError);
-  }
 
   const pad = (n) => String(n).padStart(2, "0");
   // Sans accents ni casse : « Août » -> « aout ».
   const fold = (text) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-  fileInput.addEventListener("attachment-file", () => {
-    box.hidden = false;
-    say("");
-  });
-
   // ------------------------------------------------------ pages à lire
   // Pour chaque page : les mots de son texte (vide s'il n'y en a pas) et
   // de quoi la rendre en image pour l'OCR, seulement si besoin. Mots au
   // format de Tesseract : {text, bbox: {x0, y0, x1, y1}}, en pixels.
-  async function readSources(file) {
+  // `pages` : « 1,3 » (numéros choisis), la première page si vide.
+  async function readSources(file, pages) {
     const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
     if (!isPdf) return { sources: [{ words: [], image: async () => file }], close() {} };
     const pdfjsLib = await waitForPdfJs(5000);
     if (!pdfjsLib) throw new Error("PDF.js ne s'est pas chargé (connexion ?)");
     const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
-    const chosen = (pagesInput.value ? pagesInput.value.split(",").map(Number) : [1])
+    const chosen = (pages ? pages.split(",").map(Number) : [1])
       .filter((n) => n >= 1 && n <= pdf.numPages);
     const sources = [];
     for (const n of chosen) {
@@ -108,7 +92,7 @@
     return tesseract;
   }
 
-  async function ocrWorker(progress) {
+  async function ocrWorker(progress, say) {
     const Tesseract = await loadTesseract();
     say("Chargement du moteur OCR (la première fois, quelques secondes)…");
     return Tesseract.createWorker("fra", 1, {
@@ -160,6 +144,14 @@
   const WHEN = /\b(aller|retour)\s+le\s+(\d{1,2})(?:er)?(?:\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*|\s+([^\s\d]+)\s+)(\d{4})/i;
   const MONTHS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet",
                   "aout", "septembre", "octobre", "novembre", "decembre"];
+  // « Véhicule : Navette 1 Retour le 12 Octobre 2026 » : le numéro de navette.
+  const SHUTTLE = /v[ée]hicule\s*:?\s*navette\s*(?:n\s*[°o]\s*)?(\d{1,2})\b/i;
+  // Sous chaque arrêt, le voyage de ses voyageurs : « 26QUEBEC - CIRCUIT
+  // QUEBEC 10J 8N 2026 du 03/10/2026 au 12/10/2026 (1 pax) ». Son code
+  // (« 26QUEBEC ») fait le nom de la mission.
+  const TRIP_DATES = /\bdu\s+\d{1,2}\s*\/\s*\d{1,2}\s*\/\s*\d{2,4}\s+au\s+\d{1,2}\s*\/\s*\d{1,2}\s*\/\s*\d{2,4}/i;
+  const TRIP_PAX = /\(\s*\d+\s*pax\s*\)/i;
+  const TRIP_CODE = /^\s*([A-Za-z0-9]{3,})\s*[-–—]\s/;
 
   // Un plan de ramassage / dépose : par arrêt, « 05:00  LUCE - CHEZ … RUE »,
   // la fin de l'adresse au besoin à la ligne, les voyageurs, puis
@@ -168,6 +160,8 @@
   // monde descend (aller) ou monte (retour).
   function parsePage(lines) {
     const text = lines.map((l) => l.text).join("\n");
+    const shuttle = text.match(SHUTTLE);
+    const codes = [];
     const when = text.match(WHEN);
     const plan = text.match(/PLAN\s+DE\s+(RAMASSAGE|D[ÉE]POSE)/i);
     let retour = null;
@@ -200,6 +194,14 @@
         placeX = line.words[at + 1].x0;
         continue;
       }
+      // Ligne du voyage : elle clôt le lieu de l'arrêt (elle s'aligne sur sa
+      // colonne, mais n'en fait pas partie), et donne le code du circuit.
+      if (TRIP_DATES.test(line.text) || TRIP_PAX.test(line.text)) {
+        const code = line.text.match(TRIP_CODE);
+        if (code && /[a-z]/i.test(code[1])) codes.push(code[1].toUpperCase());
+        placeX = null;
+        continue;
+      }
       if (!stop) continue;
       // Le nombre de voyageurs termine la ligne ; il peut partager celle
       // du rendez-vous (« RDV AVEC LE CAR PRINCIPAL  0 personne »).
@@ -226,8 +228,18 @@
       date: month >= 1 && month <= 12 ? `${when[5]}-${pad(month)}-${pad(when[2])}` : null,
       retour,
       total: total ? Number(total[1]) : null,
+      shuttle: shuttle ? String(Number(shuttle[1])) : null,
+      codes,
       stops,
     };
+  }
+
+  // Le sens d'une page : celui qu'elle écrit (« Retour le… », « PLAN DE
+  // DÉPOSE »), sinon un rendez-vous en tête de liste signe un retour.
+  const isMeeting = (s) => s.meeting || s.count === 0;
+  function isReturn(page) {
+    if (page.retour !== null) return page.retour;
+    return page.stops.length ? isMeeting(page.stops[0]) : null;
   }
 
   // « LUCE - CHEZ MME … » ou « ORLEANS : MEDIATHEQUE… » : la ville, puis
@@ -297,6 +309,47 @@
     };
   }
 
+  // ------------------------------------------------ nom des voyageurs
+  // Sur les plans, le nom du voyageur précède souvent l'adresse : « Chez Mr
+  // Et Mme Migeon 24 Rue Guillon ». L'arrêt ne garde que le lieu — mais
+  // seulement quand on voit sans ambiguïté où celui-ci commence. Dans
+  // l'ordre :
+  // - le premier mot qui porte un chiffre, le numéro (« 24 », « 5bis ») ;
+  // - sinon un type de voie (« Route De Paris ») ou un mot de lieu-dit
+  //   (« Lieu-dit Les Hauts », « Hameau De La Forge », « Le Bourg ») ;
+  // - sinon une virgule après le nom (« Chez Mme Martin, La Bruyère »).
+  // Rien de tout cela (« Chez Mme Martin La Bruyère » : nom ou lieu ?) :
+  // l'adresse reste entière, à reprendre à la main plutôt qu'amputée.
+  const PERSON_START = new Set([
+    "chez", "m", "mr", "mme", "mmes", "mlle", "melle", "monsieur", "madame", "mademoiselle", "famille",
+  ]);
+  const PLACE_WORDS = new Set([
+    "lieu", "lieudit", "ld", "hameau", "bourg", "ferme", "domaine", "chateau", "moulin", "manoir",
+    "village", "quartier", "zone", "za", "zi", "zac", "parc", "gare", "aeroport", "terminal", "mairie",
+    "eglise", "ecole", "college", "lycee", "stade", "parking", "camping", "hotel",
+  ]);
+  const ARTICLES = new Set(["le", "la", "les", "l"]);
+
+  function stripPerson(address) {
+    const words = address.trim().split(/\s+/);
+    if (words.length < 2 || !PERSON_START.has(keyOf(words[0]))) return address;
+    let at = words.findIndex((word, i) => i > 0 && /\d/.test(word));
+    if (at < 0) {
+      at = words.findIndex((word, i) => i > 1 && (STREET_TYPES.has(keyOf(word)) || PLACE_WORDS.has(keyOf(word))));
+      // « Le Bourg », « La Ferme Du Moulin » : l'article fait partie du lieu.
+      if (at > 2 && ARTICLES.has(keyOf(words[at - 1]))) at -= 1;
+    }
+    let place = "";
+    if (at > 0) {
+      place = words.slice(at).join(" ");
+    } else {
+      const comma = address.indexOf(",");
+      if (comma > 0) place = address.slice(comma + 1);
+    }
+    place = place.replace(/^[\s,;:.-]+/, "").trim();
+    return place || address;
+  }
+
   // Numéro (« 5bis ») et nom (« chemin tuilerie ») d'une voie.
   function streetKey(street) {
     const m = street.match(/^\s*(\d+)\s*(bis|ter|quater|[a-z](?![a-z]))?\s*(.*)$/i);
@@ -327,11 +380,12 @@
   }
 
   // Met à jour l'arrêt (ville, adresse) ; vrai si son adresse a été confirmée.
-  async function verifyAddress(stop) {
+  // `suggest(query)` : les résultats du fournisseur, [{name, city, kind}].
+  async function verifyAddress(stop, suggest) {
     if (!stop.city) return false;
     const parts = splitAddress(stop.address);
     const query = `${parts ? parts.street : stop.address} ${stop.city}`;
-    const found = (await fetchAddressSuggestions(query)).filter((r) => sameCity(stop.city, r.city));
+    const found = (await suggest(query)).filter((r) => sameCity(stop.city, r.city));
     if (!found.length) return false;
     stop.city = found[0].city;  // orthographe officielle de la commune
     if (!parts) return false;
@@ -348,15 +402,10 @@
     return true;
   }
 
-  function providerName() {
-    return addressProvider() === "google" && googleAvailable() ? "Google" : "la Base Adresse Nationale";
-  }
-
   // Arrêts du Billet Collectif. Aller (ramassage) : prises en charge, puis
   // dépose de tout le monde au rendez-vous ; retour (dépose) : l'inverse.
   // Sens inconnu : un rendez-vous en tête de liste signe un retour.
   function toStops(page, fallbackDate) {
-    const isMeeting = (s) => s.meeting || s.count === 0;
     if (!page.stops.length) return [];
     // « 0 personne » du rendez-vous non lu (il est souvent en couleur, et
     // l'OCR le saute) : le total du plan le rétablit. On ne conclut que si
@@ -365,7 +414,7 @@
     const orphans = page.stops.filter((s) => s.count == null);
     const counted = page.stops.reduce((sum, s) => sum + (s.count || 0), 0);
     if (orphans.length === 1 && page.total != null && counted === page.total) orphans[0].count = 0;
-    const retour = page.retour !== null ? page.retour : isMeeting(page.stops[0]);
+    const retour = isReturn(page);
     const total = page.stops.filter((s) => !isMeeting(s)).reduce((sum, s) => sum + (s.count || 0), 0);
     return page.stops.map((s) => {
       const meeting = isMeeting(s);
@@ -375,13 +424,116 @@
         date: page.date || fallbackDate,
         time: s.time,
         city: titleCase(city),
-        address: titleCase(address),
+        // Sans le nom du voyageur (« Chez Mme … ») quand le lieu se repère.
+        address: stripPerson(titleCase(address)),
         count: meeting ? total || null : s.count,
       };
     });
   }
 
-  // --------------------------------------------------- tableau des arrêts
+  // Chaque page : son texte s'il donne des arrêts, sinon l'OCR (moteur
+  // chargé une seule fois, et seulement si une page en a besoin).
+  async function readPages(sources, say) {
+    const pages = [];
+    let worker = null;
+    let current = 0;
+    const progress = (p) => {
+      const which = sources.length > 1 ? ` de la page ${current + 1}/${sources.length}` : "";
+      say(`Lecture${which}… ${Math.round(p * 100)} %`);
+    };
+    try {
+      for (; current < sources.length; current++) {
+        const source = sources[current];
+        let page = source.words.length ? parsePage(toLines(source.words)) : null;
+        if (!page || !page.stops.length) {
+          worker = worker || await ocrWorker(progress, say);
+          const { data } = await worker.recognize(await source.image());
+          page = parsePage(toLines(data.words));
+        }
+        pages.push(page);
+      }
+      return pages;
+    } finally {
+      if (worker) await worker.terminate();
+    }
+  }
+
+  // Les arrêts lus sur les pages choisies d'un fichier, dans l'ordre du
+  // plan : { stops: [{type, date, time, city, address, count}], date }.
+  // `options` : pages (« 1,3 »), fallbackDate (date des arrêts quand le plan
+  // n'en donne pas), say(texte) pour suivre la lecture.
+  // Nom de mission : le code du circuit le plus cité, puis A ou R selon le
+  // sens (« 26QUEBEC R ») — la lettre que « Créer le retour » inverse.
+  // Vide sans code lisible.
+  function missionName(pages) {
+    const counts = new Map();
+    pages.flatMap((page) => page.codes).forEach((code) => counts.set(code, (counts.get(code) || 0) + 1));
+    const code = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (!code) return "";
+    const page = pages.find((p) => p.stops.length) || pages[0];
+    const retour = page ? isReturn(page) : null;
+    return retour === null ? code[0] : `${code[0]} ${retour ? "R" : "A"}`;
+  }
+
+  async function read(file, options) {
+    const say = options.say || (() => {});
+    say("Lecture de la page…");
+    const pdf = await readSources(file, options.pages);
+    try {
+      if (!pdf.sources.length) throw new Error("aucune page choisie");
+      const pages = await readPages(pdf.sources, say);
+      const dated = pages.find((page) => page.date);
+      const stops = pages.flatMap((page) => toStops(page, options.fallbackDate || ""));
+      return {
+        stops,
+        date: dated ? dated.date : null,
+        name: missionName(pages),
+        // Illisible ou absent : la navette 1.
+        shuttle: stops.length ? ((pages.find((page) => page.shuttle) || {}).shuttle || "1") : null,
+      };
+    } finally {
+      pdf.close();
+    }
+  }
+
+  // Confirme les adresses lues auprès du fournisseur (orthographe officielle
+  // des communes et des voies) ; met les arrêts à jour sur place et renvoie
+  // le nombre d'adresses confirmées. `suggest(query)` : [{name, city, kind}].
+  async function verify(stops, suggest) {
+    return (await Promise.all(stops.map((s) => verifyAddress(s, suggest).catch(() => false))))
+      .filter(Boolean).length;
+  }
+
+  return { read, verify, stripPerson };
+})();
+
+// Formulaire OM : bouton « Lire les arrêts de la page » des pièces jointes,
+// qui remplit le tableau « Arrêts — Billet Collectif ». Fonctions reprises
+// de mission_form.js : addRow, balancePassengerCounts et la recherche
+// d'adresse (fetchAddressSuggestions, addressProvider, googleAvailable).
+(function () {
+  const box = document.querySelector("[data-stops-ocr]");
+  const fileInput = document.getElementById("attach-file");
+  if (!box || !fileInput || !document.getElementById("stops-body")) return;
+
+  const runBtn = box.querySelector("[data-stops-ocr-run]");
+  const status = box.querySelector("[data-stops-ocr-status]");
+  const pagesInput = document.getElementById("attach-pages");
+
+  function say(text, isError) {
+    status.textContent = text;
+    status.classList.toggle("is-error", !!isError);
+  }
+
+  function providerName() {
+    return addressProvider() === "google" && googleAvailable() ? "Google" : "la Base Adresse Nationale";
+  }
+
+  fileInput.addEventListener("attachment-file", () => {
+    box.hidden = false;
+    say("");
+  });
+
   // Des arrêts sont déjà saisis : on demande avant de les remplacer.
   function confirmReplace(count) {
     const typed = Array.from(document.getElementById("stops-body").rows).filter((tr) =>
@@ -414,33 +566,6 @@
     balancePassengerCounts();
   }
 
-  // Chaque page : son texte s'il donne des arrêts, sinon l'OCR (moteur
-  // chargé une seule fois, et seulement si une page en a besoin).
-  async function readPages(sources) {
-    const pages = [];
-    let worker = null;
-    let current = 0;
-    const progress = (p) => {
-      const which = sources.length > 1 ? ` de la page ${current + 1}/${sources.length}` : "";
-      say(`Lecture${which}… ${Math.round(p * 100)} %`);
-    };
-    try {
-      for (; current < sources.length; current++) {
-        const source = sources[current];
-        let page = source.words.length ? parsePage(toLines(source.words)) : null;
-        if (!page || !page.stops.length) {
-          worker = worker || await ocrWorker(progress);
-          const { data } = await worker.recognize(await source.image());
-          page = parsePage(toLines(data.words));
-        }
-        pages.push(page);
-      }
-      return pages;
-    } finally {
-      if (worker) await worker.terminate();
-    }
-  }
-
   runBtn.addEventListener("click", async () => {
     const file = fileInput.files[0];
     if (!file) {
@@ -448,14 +573,11 @@
       return;
     }
     runBtn.disabled = true;
-    let pdf = null;
     try {
-      say("Lecture de la page…");
-      pdf = await readSources(file);
-      if (!pdf.sources.length) throw new Error("aucune page choisie");
       const missionDate = document.querySelector('#mission-form [name="mission_date"]');
-      const pages = await readPages(pdf.sources);
-      const stops = pages.flatMap((page) => toStops(page, missionDate.value));
+      const { stops, date, name, shuttle } = await KentStopsReader.read(file, {
+        pages: pagesInput.value, fallbackDate: missionDate.value, say,
+      });
       if (!stops.length) {
         say("Aucun arrêt reconnu sur cette page.", true);
         return;
@@ -465,12 +587,17 @@
         return;
       }
       say(`Vérification des adresses auprès de ${providerName()}…`);
-      const confirmed = (await Promise.all(stops.map((s) => verifyAddress(s).catch(() => false))))
-        .filter(Boolean).length;
+      const confirmed = await KentStopsReader.verify(stops, fetchAddressSuggestions);
       fillStops(stops);
-      // Mission encore sans date : celle du plan (jamais écrasée sinon).
-      const dated = pages.find((page) => page.date);
-      if (!missionDate.value && dated) missionDate.value = dated.date;
+      // Mission encore sans date, sans nom, sans numéro de navette : ceux
+      // du plan (jamais écrasés sinon).
+      if (!missionDate.value && date) missionDate.value = date;
+      const fillIfEmpty = (fieldName, value) => {
+        const field = document.querySelector(`#mission-form [name="${fieldName}"]`);
+        if (field && !field.value.trim() && value) field.value = value;
+      };
+      fillIfEmpty("mission_name", name);
+      fillIfEmpty("shuttle_label", shuttle);
       const s = confirmed > 1 ? "s" : "";
       say(`${stops.length} arrêts ajoutés, ${confirmed} adresse${s} confirmée${s} par ${providerName()}`
           + " — vérifiez-les dans « Arrêts — Billet Collectif ».");
@@ -478,7 +605,6 @@
     } catch (e) {
       say("Lecture impossible : " + e.message, true);
     } finally {
-      if (pdf) pdf.close();
       runBtn.disabled = false;
     }
   });

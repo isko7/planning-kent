@@ -8,10 +8,18 @@
     <h1>{{ 'Nouvel ordre de mission' if is_new else 'Modifier ' ~ (mission.reference or '') }}</h1>
   </div>
 
+  {# Création : le formulaire part toujours vers missions.new_mission, même
+     ouvert par une autre adresse (Plan de Ramassage, devis) — sans action,
+     il repartirait vers celle-ci. #}
   <form method="post" id="mission-form" enctype="multipart/form-data" data-estimate-url="{{ url_for('missions.estimate_leg_duration') }}"
+        {% if is_new %}action="{{ url_for('missions.new_mission') }}"{% endif %}
         data-address-provider="{{ address_search_provider }}"
         data-address-provider-url="{{ url_for('settings.set_address_search_provider') }}"
         data-depot-address="{{ depot_address }}">
+    {% if mission.quote_id %}
+    {# Ouvert par « Transformer en OM » : le devis sera relié à l'OM créé. #}
+    <input type="hidden" name="quote_id" value="{{ mission.quote_id }}">
+    {% endif %}
     <div class="card">
       <h2>Informations générales</h2>
       <div class="form-grid">
@@ -307,9 +315,20 @@
               </select>
             </td>
             <td>
-              <input type="text" name="leg_label[]" value="{{ l.label or '' }}">
+              {# Recherche d'adresse sur la partie en cours de saisie (départ ou
+                 arrivée), et 📍 Départ / Arrivée : un point GPS posé sur une
+                 carte, porté par les champs cachés (leg_places.js). #}
+              <div class="leg-label">
+                <input type="text" name="leg_label[]" value="{{ l.label or '' }}" autocomplete="off">
+              </div>
+              <input type="hidden" name="leg_from_point[]"
+                     value="{{ (l.from_latitude ~ ',' ~ l.from_longitude) if (l.from_latitude is number and l.from_longitude is number) else '' }}">
+              <input type="hidden" name="leg_to_point[]"
+                     value="{{ (l.to_latitude ~ ',' ~ l.to_longitude) if (l.to_latitude is number and l.to_longitude is number) else '' }}">
               <input type="hidden" name="leg_distance_m[]" value="{{ l.distance_m if l.distance_m is not none else '' }}">
               <div class="leg-estimate">
+                <button type="button" class="btn btn--ghost btn--sm leg-point-btn" data-side="from">📍 Départ</button>
+                <button type="button" class="btn btn--ghost btn--sm leg-point-btn" data-side="to">📍 Arrivée</button>
                 <button type="button" class="btn btn--ghost btn--sm estimate-leg" data-provider="tomtom" title="Estimer la durée avec le trafic (TomTom)">⏱ TomTom</button>
                 <button type="button" class="btn btn--ghost btn--sm estimate-leg" data-provider="google" title="Estimer la durée avec le trafic (Google Maps)">🗺 Maps</button>
                 {# Refait à chaque modification de la ligne (mission_form.js :
@@ -359,6 +378,11 @@
       </div>
       <div class="hint" style="margin-top:8px;">Glissez un trajet par sa poignée ⠿ (ou les flèches ▲▼)
         pour changer l'ordre — c'est celui qui est enregistré et imprimé.<br>
+        Trajet « départ → arrivée » : en tapant le départ ou l'arrivée, les adresses prédéfinies et
+        la recherche Google (ou BAN) sont proposées pour cette partie-là. <strong>📍 Départ</strong> /
+        <strong>📍 Arrivée</strong> : un point GPS posé sur une carte, avec le libellé voulu — idéal pour un
+        point intermédiaire qui n'est pas un arrêt. Google Maps, TomTom et Waze reçoivent ce point, et le même
+        lieu dans les autres trajets le reçoit aussi.<br>
         Début = fin ⇒ point de contrôle (prise/fin de service). <strong>(pause)</strong> : arrêt sans conduite. <strong>(relais)</strong> : changement de chauffeur/véhicule.
         « Appliquer à toutes les lignes » ne touche ni aux pauses ni aux relais, sauf sur « — Choisir — » :
         toutes les lignes repassent alors à « — Choisir — », pauses et relais compris.</div>
@@ -427,9 +451,13 @@
         </select>
       </td>
       <td>
-        <input type="text" name="leg_label[]">
+        <div class="leg-label"><input type="text" name="leg_label[]" autocomplete="off"></div>
+        <input type="hidden" name="leg_from_point[]" value="">
+        <input type="hidden" name="leg_to_point[]" value="">
         <input type="hidden" name="leg_distance_m[]" value="">
         <div class="leg-estimate">
+          <button type="button" class="btn btn--ghost btn--sm leg-point-btn" data-side="from">📍 Départ</button>
+          <button type="button" class="btn btn--ghost btn--sm leg-point-btn" data-side="to">📍 Arrivée</button>
           <button type="button" class="btn btn--ghost btn--sm estimate-leg" data-provider="tomtom" title="Estimer la durée avec le trafic (TomTom)">⏱ TomTom</button>
           <button type="button" class="btn btn--ghost btn--sm estimate-leg" data-provider="google" title="Estimer la durée avec le trafic (Google Maps)">🗺 Maps</button>
           <a class="btn btn--ghost btn--sm leg-maps-link" target="_blank" rel="noopener" hidden
@@ -462,7 +490,7 @@
   {# Fenêtre du bouton 📍 des arrêts, et son script : après places.js et
      l'autocomplétion, dont il se sert dès son chargement. #}
   {% from "missions/_stop_point_dialog.html" import stop_point_dialog %}
-  {{ stop_point_dialog(google_maps_api_key) }}
+  {{ stop_point_dialog(google_maps_api_key, address_search_provider) }}
   {# Estimation de durée d'un trajet, partagée avec la fiche (detail.html) :
      chargée avant mission_form.js, qui s'en sert au clic. #}
   <script src="{{ url_for('static', filename='js/route_estimate.js') }}"></script>
@@ -470,5 +498,6 @@
      routing.build_maps_url, qui les calcule au rendu de la fiche). #}
   <script src="{{ url_for('static', filename='js/maps_links.js') }}"></script>
   <script src="{{ url_for('static', filename='js/mission_form.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/leg_places.js') }}"></script>
   <script src="{{ url_for('static', filename='js/stops_ocr.js') }}"></script>
 {% endblock %}

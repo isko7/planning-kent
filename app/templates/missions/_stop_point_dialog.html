@@ -1,13 +1,16 @@
-{# Fenêtre « Point GPS de l'arrêt » du formulaire d'ordre de mission, ouverte
-   par le bouton 📍 d'une ligne d'arrêt (static/js/stop_point.js).
+{# Fenêtre « Point GPS » (static/js/stop_point.js), partagée par les arrêts
+   du formulaire d'ordre de mission (bouton 📍) et les points de la page
+   Devis.
 
    On y pose le point d'un clic sur la carte (ou on colle des coordonnées),
-   et on garde ou on écrit le libellé : la Ville et l'Adresse déjà saisies
-   sur l'arrêt y sont reprises telles quelles. La recherche ne fait que
-   déplacer la carte — elle ne touche pas au libellé. Sans clé Google Maps,
-   pas de carte : les coordonnées se collent dans leur champ. #}
-{% macro stop_point_dialog(google_maps_api_key) %}
-<dialog class="point-dialog" id="stop-point-dialog" aria-labelledby="stop-point-title">
+   et on garde ou on écrit le libellé : ce que la ligne portait déjà y est
+   repris tel quel. La recherche ne fait que déplacer la carte — elle ne
+   touche pas au libellé. Sans clé Google Maps, pas de carte : les
+   coordonnées se collent dans leur champ. Titre, intitulé du libellé et
+   champ Ville sont réglés à chaque ouverture (KentPointPicker.open). #}
+{% macro stop_point_dialog(google_maps_api_key, address_search_provider) %}
+<dialog class="point-dialog" id="stop-point-dialog" aria-labelledby="stop-point-title"
+        data-address-provider="{{ address_search_provider }}">
   <form method="dialog" class="point-dialog__form">
     <div class="point-dialog__head">
       <h2 id="stop-point-title">Point GPS de l'arrêt</h2>
@@ -15,17 +18,17 @@
     </div>
     <div class="point-dialog__body">
       <div class="form-grid">
-        <div class="field">
+        <div class="field" id="stop-point-city-field">
           <label for="stop-point-city">Ville</label>
           <input type="text" id="stop-point-city" autocomplete="off">
         </div>
         <div class="field">
-          <label for="stop-point-address">Libellé (colonne Adresse) *</label>
+          <label for="stop-point-address" id="stop-point-address-label">Libellé (colonne Adresse) *</label>
           <input type="text" id="stop-point-address" autocomplete="off" placeholder="Parking car, entrée B…">
         </div>
       </div>
-      <p class="hint">Libellé libre : il s'imprime sur le Billet Collectif et dans les trajets, sans être
-        cherché nulle part. Google Maps, TomTom et Waze reçoivent le point GPS.</p>
+      <p class="hint">Libellé libre : il n'est cherché nulle part. Google Maps, TomTom et Waze reçoivent le
+        point GPS.</p>
       {% if google_maps_api_key %}
       <div class="field addr-field">
         <input type="text" id="stop-point-search" autocomplete="off" spellcheck="false"

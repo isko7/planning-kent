@@ -41,7 +41,12 @@
       <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
         <div class="field" style="margin:0; flex:1; min-width:min(260px, 100%);">
           <label>{{ 'Ajouter un fichier' if form_mode else 'Fichier' }} (PDF, PNG, JPG)</label>
-          <div id="attach-dropzone" class="dropzone">
+          {# preload_file : un fichier à charger d'office (le plan de ramassage
+             d'un devis transformé en OM), avec ses pages choisies. #}
+          <div id="attach-dropzone" class="dropzone"
+               {% if mission.preload_file %}data-preload-url="{{ mission.preload_file.url }}"
+               data-preload-name="{{ mission.preload_file.name }}"
+               data-preload-pages="{{ mission.preload_file.pages }}"{% endif %}>
             <input type="file" id="attach-file" name="file" accept=".pdf,.png,.jpg,.jpeg" {{ '' if form_mode else 'required' }} hidden>
             <div class="dropzone-hint">Glissez-déposez un fichier ici, ou <span class="dropzone-browse">cliquez pour choisir</span></div>
             <div id="attach-filename" class="dropzone-filename"></div>
