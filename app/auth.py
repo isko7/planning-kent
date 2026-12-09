@@ -6,13 +6,17 @@ chauffeur. Un chauffeur peut se connecter si sa fiche a « Accès à
 l'application » coché, un identifiant et un mot de passe (écran
 Chauffeurs).
 
-Deux niveaux de droits, portés par la même fiche :
+Trois niveaux de droits, portés par la même fiche :
 
 * **chauffeur** : ne voit que le Planning et les Ordres de mission, et
   uniquement *les siens* (voir DRIVER_ENDPOINTS). Les écrans Chauffeurs /
   Véhicules / Clients / Templates lui sont fermés et masqués du menu.
+* **plan de ramassage** (`pickup_plan_only`) : ne voit que l'écran Plan de
+  Ramassage (voir PICKUP_PLAN_ENDPOINTS) — ni planning, ni ordres de
+  mission. Ce compte n'a pas besoin d'être chauffeur (voir `can_sign_in`).
 * **administrateur** (`is_admin`) : accès complet, y compris la gestion
-  des accès et la réinitialisation des mots de passe.
+  des accès et la réinitialisation des mots de passe. Il l'emporte sur
+  `pickup_plan_only` si les deux sont posés.
 
 Un mot de passe réinitialisé par un administrateur vaut l'identifiant et
 lève `must_change_password` : le chauffeur est alors bloqué sur l'écran
@@ -67,6 +71,21 @@ DRIVER_ENDPOINTS = {
     "missions.detail_mission",
     "missions.mission_pdf",
     "missions.mission_bc_pdf",
+    "auth.change_password",
+    "auth.save_personal_notes",
+    "auth.logout",
+}
+
+# Points d'entrée d'un compte « plan de ramassage » : l'écran et les trois
+# calculs qu'il appelle en fetch. Pas « Créer OM » (missions.*) : créer un
+# ordre de mission reste l'affaire d'un administrateur, le bouton est masqué.
+# Même principe de liste blanche que DRIVER_ENDPOINTS.
+PICKUP_PLAN_ENDPOINTS = {
+    "index",
+    "tours.planner_view",
+    "tours.optimize_tour",
+    "tours.plan_shuttles_view",
+    "tours.route_view",
     "auth.change_password",
     "auth.save_personal_notes",
     "auth.logout",
@@ -168,13 +187,27 @@ def load_current_user():
         return None
 
     driver = repo.get_driver(driver_id)
-    if not driver or not driver.get("can_login") or not driver.get("active"):
-        return None
-    if not driver.get("password_hash"):
+    if not can_sign_in(driver):
         return None
     if payload.get("stamp") != _password_stamp(driver["password_hash"]):
         return None
     return driver
+
+
+def is_pickup_plan_account(driver):
+    """Compte limité au Plan de Ramassage. Un administrateur ne l'est
+    jamais, même si la case est restée posée sur sa fiche."""
+    return bool(driver and driver.get("pickup_plan_only") and not driver.get("is_admin"))
+
+
+def can_sign_in(driver):
+    """Vrai si la fiche peut ouvrir une session : accès donné, mot de passe
+    défini, et case « Chauffeur » cochée — sauf pour un compte « plan de
+    ramassage », qui ne conduit pas forcément. Le lui imposer le ferait
+    apparaître dans le choix du chauffeur des missions et sur le planning."""
+    if not driver or not driver.get("can_login") or not driver.get("password_hash"):
+        return False
+    return bool(driver.get("active") or is_pickup_plan_account(driver))
 
 
 def current_user():
@@ -186,9 +219,28 @@ def is_admin():
     return bool(user and user.get("is_admin"))
 
 
-def requires_admin_endpoint():
-    """Vrai si le point d'entrée courant est réservé aux administrateurs."""
-    return request.endpoint not in DRIVER_ENDPOINTS
+def is_pickup_plan_only():
+    return is_pickup_plan_account(current_user())
+
+
+def home_url(driver=None):
+    """Écran d'arrivée d'un compte (après connexion, depuis « / », ou quand
+    une page lui est refusée) : le Plan de Ramassage pour un compte limité à
+    celui-ci, le Planning pour tous les autres."""
+    driver = driver if driver is not None else current_user()
+    if is_pickup_plan_account(driver):
+        return url_for("tours.planner_view")
+    return url_for("planning.calendar_view")
+
+
+def endpoint_allowed():
+    """Vrai si l'utilisateur connecté peut atteindre le point d'entrée
+    courant. Un administrateur atteint tout ; les autres, leur liste
+    blanche."""
+    if is_admin():
+        return True
+    allowed = PICKUP_PLAN_ENDPOINTS if is_pickup_plan_only() else DRIVER_ENDPOINTS
+    return request.endpoint in allowed
 
 
 def must_change_password():

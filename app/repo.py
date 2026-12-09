@@ -46,13 +46,14 @@ def create_driver(data):
     with get_db() as db:
         cur = db.execute(
             """INSERT INTO crew (last_name, first_name, email, phone, license_number, active, color,
-               send_itinerary, can_login, is_admin, must_change_password, username,
-               password_hash, notes, remarks, partner_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               send_itinerary, can_login, is_admin, pickup_plan_only, must_change_password,
+               username, password_hash, notes, remarks, partner_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (data["last_name"], data["first_name"], data["email"], data.get("phone"),
              data.get("license_number"), 1 if data.get("active", True) else 0,
              data.get("color") or None, 1 if data.get("send_itinerary") else 0,
              1 if data.get("can_login") else 0, 1 if data.get("is_admin") else 0,
+             1 if data.get("pickup_plan_only") else 0,
              1 if data.get("must_change_password") else 0, data.get("username") or None,
              data.get("password_hash") or None, data.get("notes"), data.get("remarks"),
              data.get("partner_id") or None),
@@ -65,12 +66,13 @@ def update_driver(driver_id, data):
     laisse le champ vide quand on ne veut pas le remplacer)."""
     fields = ["last_name=?", "first_name=?", "email=?", "phone=?", "license_number=?",
               "active=?", "color=?", "send_itinerary=?", "can_login=?", "is_admin=?",
-              "username=?", "notes=?", "remarks=?", "partner_id=?", "updated_at=?"]
+              "pickup_plan_only=?", "username=?", "notes=?", "remarks=?", "partner_id=?",
+              "updated_at=?"]
     params = [data["last_name"], data["first_name"], data["email"], data.get("phone"),
               data.get("license_number"), 1 if data.get("active", True) else 0,
               data.get("color") or None, 1 if data.get("send_itinerary") else 0,
               1 if data.get("can_login") else 0, 1 if data.get("is_admin") else 0,
-              data.get("username") or None, data.get("notes"), data.get("remarks"),
+              1 if data.get("pickup_plan_only") else 0, data.get("username") or None, data.get("notes"), data.get("remarks"),
               data.get("partner_id") or None, now_iso()]
     if "password_hash" in data:
         fields.insert(-1, "password_hash=?")
@@ -135,7 +137,7 @@ def grant_login(driver_id, username, password_hash):
     compte de secours, il doit pouvoir rouvrir l'accès aux autres."""
     with get_db() as db:
         db.execute(
-            """UPDATE crew SET can_login=1, is_admin=1, must_change_password=0,
+            """UPDATE crew SET can_login=1, is_admin=1, pickup_plan_only=0, must_change_password=0,
                username=?, password_hash=?, active=1, updated_at=? WHERE id=?""",
             (username, password_hash, now_iso(), driver_id),
         )
