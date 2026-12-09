@@ -111,14 +111,18 @@ def plan_shuttles_view():
     destination commune, et des navettes de N places.
 
     Appelé en fetch : `address` et `pax` répétés et appariés, `destination`,
-    `seats`, `shuttles` (facultatif : nombre de navettes à ne pas dépasser).
-    Répond en JSON — une navette par groupe, arrêts dans l'ordre de passage,
-    distances à vol d'oiseau (le navigateur les refait par la route)."""
+    `seats`, et facultatifs : `relay` (adresse de relais, voir
+    routing.plan_shuttles), `min_shuttles` et `shuttles` (bornes du nombre de
+    navettes). Répond en JSON — une navette par groupe, arrêts dans l'ordre de
+    passage, distances à vol d'oiseau (le navigateur les refait par la route,
+    et c'est lui qui gère ensuite les déplacements faits à la main)."""
     addresses = [a.strip() for a in request.form.getlist("address")]
     counts = request.form.getlist("pax")
     destination = (request.form.get("destination") or "").strip()
+    relay = (request.form.get("relay") or "").strip()
     seats = request.form.get("seats", type=int) or 0
-    limit = request.form.get("shuttles", type=int)
+    maximum = request.form.get("shuttles", type=int)
+    minimum = request.form.get("min_shuttles", type=int)
 
     if not destination:
         return jsonify({"ok": False, "error": "Renseignez la destination finale."}), 400
@@ -138,41 +142,53 @@ def plan_shuttles_view():
                             "error": "Nombre de voyageurs illisible."}), 400
     demands += [1] * (len(addresses) - len(demands))
 
+    # Destination puis relais, après les arrêts : un seul lot de géocodages.
+    extra = [destination] + ([relay] if relay else [])
     with ThreadPoolExecutor(max_workers=GEOCODE_WORKERS) as pool:
-        geocoded = list(pool.map(_geocode, addresses + [destination]))
+        geocoded = list(pool.map(_geocode, addresses + extra))
     for index, (point, error) in enumerate(geocoded):
         if error:
-            which = destination if index == len(addresses) else addresses[index]
+            is_stop = index < len(addresses)
+            label = addresses[index] if is_stop else extra[index - len(addresses)]
             return jsonify({
                 "ok": False,
-                "failed_index": None if index == len(addresses) else index,
-                "error": f"Adresse introuvable : « {which} » ({error}).",
+                # Arrêt en défaut (son rang), ou champ à signaler.
+                "failed_index": index if is_stop else None,
+                "failed_field": None if is_stop else (
+                    "destination" if index == len(addresses) else "relay"),
+                "error": f"Adresse introuvable : « {label} » ({error}).",
             }), 400
 
-    points = [point for point, _ in geocoded[:-1]]
-    target = geocoded[-1][0]
+    points = [point for point, _ in geocoded[:len(addresses)]]
+    target = geocoded[len(addresses)][0]
+    relay_point = geocoded[len(addresses) + 1][0] if relay else None
     try:
-        groups = routing.plan_shuttles(points, demands, target, seats or 8, limit)
+        shuttles = routing.plan_shuttles(points, demands, target, seats or 8,
+                                         max_shuttles=maximum, min_shuttles=minimum,
+                                         relay=relay_point)
     except routing.RoutingError as e:
         return jsonify({"ok": False, "error": str(e)}), 400
 
-    shuttles = []
-    for group in groups:
-        legs = [routing.haversine_km(points[group[i]], points[group[i + 1]])
-                for i in range(len(group) - 1)]
-        legs.append(routing.haversine_km(points[group[-1]], target))
-        shuttles.append({
-            "stops": group,
-            "passengers": sum(demands[i] for i in group),
-            "legs_km": [round(km, 2) for km in legs],
-            "total_km": round(sum(legs), 2),
-        })
+    for shuttle in shuttles:
+        path = [points[i] for i in shuttle["stops"]]
+        if shuttle["relay_at"] is not None:
+            path.insert(shuttle["relay_at"], relay_point)
+        path.append(relay_point if shuttle["trunk"] is not None else target)
+        legs = [routing.haversine_km(path[i], path[i + 1]) for i in range(len(path) - 1)]
+        shuttle["passengers"] = sum(demands[i] for i in shuttle["stops"])
+        shuttle["legs_km"] = [round(km, 2) for km in legs]
+        shuttle["total_km"] = round(sum(legs), 2)
     return jsonify({
         "ok": True,
         "seats": seats or 8,
         "points": [{"lat": lat, "lng": lon} for lat, lon in points],
         "destination": {"lat": target[0], "lng": target[1]},
+        "relay": {"lat": relay_point[0], "lng": relay_point[1]} if relay_point else None,
         "shuttles": shuttles,
+        # Réglages du calcul, repris par le navigateur pour les retouches à
+        # la main (place du relais, heures au relais) : une seule source.
+        "detour_weight": routing.DETOUR_WEIGHT,
+        "transfer_minutes": routing.RELAY_TRANSFER_MINUTES,
     })
 
 
