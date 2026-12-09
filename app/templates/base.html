@@ -36,10 +36,16 @@
     {% endif %}
     {# Un chauffeur non administrateur n'a accès qu'à son planning et à ses
        ordres de mission : le reste du menu est masqué (et refusé côté
-       serveur par app/auth.py:DRIVER_ENDPOINTS). Pendant un renouvellement
-       de mot de passe obligatoire, le menu disparaît entièrement. #}
+       serveur par app/auth.py:DRIVER_ENDPOINTS). Un compte « plan de
+       ramassage » ne voit que cet écran (PICKUP_PLAN_ENDPOINTS). Pendant un
+       renouvellement de mot de passe obligatoire, le menu disparaît
+       entièrement. #}
     <nav class="topbar__nav" id="topbar-nav">
-      {% if not current_user or not current_user.must_change_password %}
+      {% if is_pickup_plan_only %}
+      {% if not current_user.must_change_password %}
+      <a href="{{ url_for('tours.planner_view') }}" class="{{ 'active' if request.blueprint == 'tours' }}">Plan de ramassage</a>
+      {% endif %}
+      {% elif not current_user or not current_user.must_change_password %}
       <a href="{{ url_for('planning.calendar_view') }}" class="{{ 'active' if request.blueprint == 'planning' }}">Planning</a>
       <a href="{{ url_for('missions.list_missions_view') }}" class="{{ 'active' if request.blueprint == 'missions' }}">Ordres de mission</a>
       {% if is_admin %}

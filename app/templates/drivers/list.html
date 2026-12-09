@@ -33,7 +33,8 @@
           <td>
             {% if d.can_login %}
               <span class="flag flag--access">{{ d.username }}</span>
-              {% if d.is_admin %}<span class="flag flag--admin">admin</span>{% endif %}
+              {% if d.is_admin %}<span class="flag flag--admin">admin</span>
+              {% elif d.pickup_plan_only %}<span class="flag flag--pickup">plan de ramassage</span>{% endif %}
               {% if d.must_change_password %}<span class="flag flag--reset">mdp à renouveler</span>{% endif %}
             {% else %}<span class="muted">—</span>{% endif %}
           </td>

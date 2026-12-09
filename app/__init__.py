@@ -53,7 +53,8 @@ def create_app():
 
     @app.route("/")
     def index():
-        return redirect(url_for("planning.calendar_view"))
+        from app.auth import home_url
+        return redirect(home_url())
 
     @app.route("/healthz")
     def healthz():
@@ -74,11 +75,12 @@ def _register_auth_guard(app):
     1. connecté ? sinon -> page de connexion (app.auth.PUBLIC_ENDPOINTS) ;
     2. mot de passe à renouveler ? sinon -> écran dédié, rien d'autre ;
     3. droits suffisants ? un chauffeur non administrateur n'atteint que
-       app.auth.DRIVER_ENDPOINTS.
+       app.auth.DRIVER_ENDPOINTS, un compte « plan de ramassage » que
+       app.auth.PICKUP_PLAN_ENDPOINTS.
     """
-    from app.auth import (PASSWORD_CHANGE_ENDPOINTS, current_user, is_admin,
-                          is_public_request, load_current_user,
-                          must_change_password, requires_admin_endpoint, wants_json)
+    from app.auth import (PASSWORD_CHANGE_ENDPOINTS, current_user, endpoint_allowed,
+                          home_url, is_admin, is_pickup_plan_only, is_public_request,
+                          load_current_user, must_change_password, wants_json)
 
     def _refuse(message, status):
         if wants_json():
@@ -110,20 +112,22 @@ def _register_auth_guard(app):
             return (_refuse("Vous devez choisir un nouveau mot de passe.", 403)
                     or redirect(url_for("auth.change_password")))
 
-        if requires_admin_endpoint() and not is_admin():
+        if not endpoint_allowed():
             refused = _refuse("Vous n'avez pas les droits pour cette action.", 403)
             if refused:
                 return refused
-            # Renvoi vers son planning plutôt qu'une page d'erreur : le cas
-            # normal est un lien devenu hors de portée, pas une intrusion.
-            flash("Cette page est réservée aux administrateurs.", "error")
-            return redirect(url_for("planning.calendar_view"))
+            # Renvoi vers son écran d'accueil plutôt qu'une page d'erreur : le
+            # cas normal est un lien devenu hors de portée, pas une intrusion.
+            flash("Cette page ne fait pas partie de vos accès." if is_pickup_plan_only()
+                  else "Cette page est réservée aux administrateurs.", "error")
+            return redirect(home_url())
 
         return None
 
     @app.context_processor
     def inject_current_user():
-        return {"current_user": current_user(), "is_admin": is_admin()}
+        return {"current_user": current_user(), "is_admin": is_admin(),
+                "is_pickup_plan_only": is_pickup_plan_only()}
 
     @app.context_processor
     def inject_vehicle_alerts():

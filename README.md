@@ -8,7 +8,7 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
 
 ## Ce que ça fait
 
-- **Connexion obligatoire, deux niveaux de droits** : toute l'application
+- **Connexion obligatoire, trois niveaux de droits** : toute l'application
   est protégée par un identifiant / mot de passe. Les seuls comptes sont des
   **fiches chauffeur** : dans *Personnel*, cocher « Autoriser ce chauffeur à
   se connecter » et lui donner un identifiant + un mot de passe. Un chauffeur
@@ -18,7 +18,14 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
     propres ordres de mission (détail + PDF). Les écrans Personnel /
     Véhicules / Clients / Templates lui sont fermés et masqués du menu ;
     les OM des autres chauffeurs répondent 404.
-  - **administrateur** (case « Administrateur » de la fiche) : accès
+  - **plan de ramassage** : n'accède qu'à l'écran *Plan de ramassage*
+    (navettes et itinéraire le plus court) ; c'est la seule entrée de son
+    menu et sa page d'arrivée. Le bouton « Créer OM » lui est masqué (créer
+    un ordre de mission reste réservé aux administrateurs). Ce compte n'a
+    pas besoin d'être chauffeur : la case « Chauffeur » de sa fiche peut
+    rester décochée, il n'apparaît alors ni dans le choix du chauffeur des
+    missions ni sur le planning.
+  - **administrateur** (droits « Administrateur » de la fiche) : accès
     complet, y compris la gestion des accès. Il peut **réinitialiser le mot
     de passe** d'un chauffeur d'un bouton : le mot de passe redevient
     l'identifiant, et un nouveau est exigé à la connexion suivante.
@@ -398,13 +405,14 @@ véhicules, clients et missions.
 | Fusion OM + PJ + BC | **pypdf** | Les pièces jointes sont stockées en base (`LONGBLOB`). |
 | Email | **smtplib** (stdlib) + option **MSAL/OAuth2** pour Microsoft 365 | `SMTP_AUTH_METHOD=basic` ou `oauth2_o365`. |
 | Authentification | **JWT** (`PyJWT`, HS256) dans un cookie HttpOnly + hachage `pbkdf2:sha256` (Werkzeug) | `app/auth.py`. Les comptes sont les fiches chauffeur autorisées ; droits et accès relus en base à chaque requête (révocation immédiate). |
-| Droits | liste blanche `app/auth.py:DRIVER_ENDPOINTS` | Un chauffeur non administrateur n'atteint que ces points d'entrée, tous en lecture. Tout écran ajouté plus tard est donc réservé aux administrateurs par défaut. |
+| Droits | listes blanches `app/auth.py:DRIVER_ENDPOINTS` et `PICKUP_PLAN_ENDPOINTS` | Un chauffeur non administrateur n'atteint que les premiers, tous en lecture ; un compte « plan de ramassage » que l'écran du même nom et ses calculs. Tout écran ajouté plus tard est donc réservé aux administrateurs par défaut. |
 
 ## Schéma de données
 
 ```
 crew           personnel : chauffeurs et autres (+ accès appli :
-               can_login, is_admin, must_change_password, username,
+               can_login, is_admin, pickup_plan_only, must_change_password,
+               username,
                password_hash ; email : une ou plusieurs adresses séparées
                par « ; »). Anciennement « drivers » : le renommage est
                joué automatiquement au démarrage (db.TABLE_RENAMES)
@@ -594,8 +602,13 @@ le premier démarrage.
 Ensuite, pour ouvrir l'accès à un autre chauffeur : *Personnel* → sa fiche
 → **Accès à l'application** → cocher « Autoriser ce chauffeur à se
 connecter », saisir un identifiant et un mot de passe (8 caractères
-minimum). Cocher en plus **Administrateur** lui donne les pleins droits ;
-sans cette case, il est en lecture seule sur son seul périmètre.
+minimum), puis choisir ses **droits** : **Chauffeur** (lecture seule sur
+son seul périmètre — la case « Chauffeur » de la fiche doit être cochée),
+**Plan de ramassage** (cet écran seulement, chauffeur ou non) ou
+**Administrateur** (pleins droits). Pour un utilisateur qui ne doit voir que
+le Plan de ramassage, créer une fiche dans *Personnel* (« + Nouvel
+utilisateur »), décocher « Chauffeur » s'il ne conduit pas, autoriser la
+connexion et choisir **Plan de ramassage**.
 
 Décocher « Autoriser… » retire l'accès et efface identifiant, mot de passe
 et droits d'administration ; ses sessions en cours sont coupées

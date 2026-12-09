@@ -11,8 +11,8 @@ from flask import (Blueprint, flash, jsonify, make_response, redirect,
                    render_template, request, url_for)
 
 from app import repo
-from app.auth import (clear_auth_cookie, current_user, hash_password, issue_token,
-                      set_auth_cookie, verify_password)
+from app.auth import (can_sign_in, clear_auth_cookie, current_user, hash_password,
+                      home_url, issue_token, set_auth_cookie, verify_password)
 
 bp = Blueprint("auth", __name__)
 
@@ -39,7 +39,7 @@ def login():
     next_url = _safe_next(request.values.get("next"))
 
     if current_user():
-        return redirect(next_url or url_for("planning.calendar_view"))
+        return redirect(next_url or home_url())
 
     if request.method == "POST":
         username = request.form.get("username", "").strip()
@@ -47,9 +47,9 @@ def login():
         driver = repo.get_driver_by_username(username)
 
         # Message unique quelle que soit la cause : ne pas révéler quels
-        # identifiants existent.
-        if not driver or not driver.get("can_login") or not driver.get("active") \
-                or not verify_password(driver, password):
+        # identifiants existent. Mêmes conditions que la relecture de la
+        # session à chaque requête (auth.can_sign_in).
+        if not can_sign_in(driver) or not verify_password(driver, password):
             flash("Identifiant ou mot de passe incorrect.", "error")
             return render_template("auth/login.html", username=username, next_url=next_url), 401
 
@@ -57,7 +57,7 @@ def login():
         # directement sur le renouvellement, le garde-fou global bloquerait
         # de toute façon tout le reste.
         target = (url_for("auth.change_password") if driver.get("must_change_password")
-                  else (next_url or url_for("planning.calendar_view")))
+                  else (next_url or home_url(driver)))
         response = make_response(redirect(target))
         return set_auth_cookie(response, issue_token(driver))
 
@@ -107,7 +107,7 @@ def change_password():
         # Le jeton porte une empreinte du mot de passe : sans réémission,
         # l'utilisateur serait déconnecté par son propre changement.
         refreshed = repo.get_driver(user["id"])
-        response = make_response(redirect(url_for("planning.calendar_view")))
+        response = make_response(redirect(home_url(refreshed)))
         return set_auth_cookie(response, issue_token(refreshed))
 
     return render_template("auth/change_password.html", forced=forced)

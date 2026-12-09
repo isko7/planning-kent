@@ -13,9 +13,17 @@ HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 USERNAME_RE = re.compile(r"^[a-z0-9._-]{3,80}$")
 MIN_PASSWORD_LENGTH = 8
 
+# Niveaux de droits proposés par la fiche (boutons radio « access_role » de
+# drivers/form.html), traduits en is_admin / pickup_plan_only. Un seul à la
+# fois : les deux colonnes ne sont jamais posées ensemble par cet écran.
+ROLE_DRIVER = "driver"
+ROLE_PICKUP_PLAN = "pickup_plan"
+ROLE_ADMIN = "admin"
+
 
 def _form_to_data(form):
     color = form.get("color", "").strip()
+    role = form.get("access_role", ROLE_DRIVER)
     return {
         "last_name": form.get("last_name", "").strip().upper(),
         "first_name": form.get("first_name", "").strip(),
@@ -31,7 +39,8 @@ def _form_to_data(form):
         "color": color if HEX_COLOR_RE.match(color) else None,
         "send_itinerary": form.get("send_itinerary") == "on",
         "can_login": form.get("can_login") == "on",
-        "is_admin": form.get("is_admin") == "on",
+        "is_admin": role == ROLE_ADMIN,
+        "pickup_plan_only": role == ROLE_PICKUP_PLAN,
         # Identifiant normalisé en minuscules : la connexion l'accepte déjà
         # sans tenir compte de la casse, autant le stocker d'une seule façon.
         "username": form.get("username", "").strip().lower() or None,
@@ -79,6 +88,7 @@ def _apply_credentials(data, form, existing=None):
         data["username"] = None
         data["password_hash"] = None
         data["is_admin"] = False
+        data["pickup_plan_only"] = False
         data["must_change_password"] = False
         return errors
 
@@ -119,7 +129,9 @@ def _guard_last_account(driver_id, data):
     usable = (existing.get("can_login") and existing.get("active")
               and existing.get("password_hash"))
 
-    keeps_access = data["can_login"] and data["active"]
+    # Mêmes critères que la connexion (auth.can_sign_in) : un compte « plan
+    # de ramassage » garde son accès sans la case Chauffeur.
+    keeps_access = data["can_login"] and (data["active"] or data["pickup_plan_only"])
     if not keeps_access:
         if user and user["id"] == driver_id:
             return "Vous ne pouvez pas retirer votre propre accès à l'application."

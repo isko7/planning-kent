@@ -98,19 +98,40 @@
       </div>
       <div class="hint">
         Décoché, l'utilisateur n'a aucun accès : il reçoit seulement ses ordres de mission par email.
-        Coché, il se connecte avec l'identifiant et le mot de passe ci-dessous, et consulte —
-        sans rien pouvoir modifier — son planning et ses propres ordres de mission.
+        Coché, il se connecte avec l'identifiant et le mot de passe ci-dessous, avec les droits
+        choisis.
       </div>
 
       <div class="access-fields" id="access-fields" {{ 'hidden' if not driver.can_login }}>
-        <div class="checkbox-field" style="margin-bottom:6px;">
-          <input type="checkbox" name="is_admin" id="is_admin" {{ 'checked' if driver.is_admin }}>
-          <label for="is_admin" style="margin:0;">Administrateur</label>
-        </div>
-        <div class="hint">
-          Un administrateur gère le personnel, les véhicules, les clients et les templates, et crée ou
-          modifie les ordres de mission. Sans ce droit, l'utilisateur ne voit que son planning et
-          ses propres ordres de mission.
+        {# Un seul niveau à la fois, traduit en is_admin / pickup_plan_only
+           par routes/drivers.py (_form_to_data). #}
+        {% set role = 'admin' if driver.is_admin else ('pickup_plan' if driver.pickup_plan_only else 'driver') %}
+        <div class="access-roles" role="radiogroup" aria-label="Droits">
+          <label class="access-role">
+            <input type="radio" name="access_role" value="driver" {{ 'checked' if role == 'driver' }}>
+            <span>
+              <strong>Chauffeur</strong>
+              <span class="hint">Consulte, sans rien pouvoir modifier, son planning et ses propres
+                ordres de mission. La case « Chauffeur » plus haut doit être cochée.</span>
+            </span>
+          </label>
+          <label class="access-role">
+            <input type="radio" name="access_role" value="pickup_plan" {{ 'checked' if role == 'pickup_plan' }}>
+            <span>
+              <strong>Plan de ramassage</strong>
+              <span class="hint">N'accède qu'à l'écran Plan de ramassage (navettes et itinéraire le
+                plus court), sans pouvoir créer d'ordre de mission. Pas besoin d'être chauffeur :
+                laissez la case « Chauffeur » décochée s'il ne conduit pas.</span>
+            </span>
+          </label>
+          <label class="access-role">
+            <input type="radio" name="access_role" value="admin" {{ 'checked' if role == 'admin' }}>
+            <span>
+              <strong>Administrateur</strong>
+              <span class="hint">Accès complet : gère le personnel, les véhicules, les clients et
+                les templates, et crée ou modifie les ordres de mission.</span>
+            </span>
+          </label>
         </div>
 
         <div class="form-grid">

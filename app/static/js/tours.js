@@ -26,6 +26,8 @@ const summaryEl = document.getElementById("tour-summary");
 const statusEl = document.getElementById("tour-status");
 const mapsLink = document.getElementById("tour-maps-link");
 const copyButton = document.getElementById("tour-copy");
+// Absent pour un compte « plan de ramassage » : créer un OM est réservé aux
+// administrateurs (voir tours/planner.html).
 const omButton = document.getElementById("tour-om");
 const mapNote = document.getElementById("tour-map-note");
 
@@ -312,7 +314,7 @@ function setSummary(parts) {
   // Les actions du résultat n'ont de sens qu'une fois l'itinéraire calculé.
   mapsLink.hidden = !parts.length;
   copyButton.hidden = !parts.length;
-  omButton.hidden = !parts.length;
+  if (omButton) omButton.hidden = !parts.length;
 }
 
 // « 87,4 km » en gras suivi de son libellé : de quoi lire le récap d'un
@@ -885,7 +887,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("tour-copy").addEventListener("click", copyList);
   // submit et non click : la soumission passe par le formulaire, y compris
   // au clavier (Entrée sur le bouton).
-  document.getElementById("tour-om-form").addEventListener("submit", fillOmForm);
+  const omForm = document.getElementById("tour-om-form");
+  if (omForm) omForm.addEventListener("submit", fillOmForm);
 
   // Délégation : les lignes apparaissent et disparaissent au fil de la saisie.
   listEl.addEventListener("click", (e) => {

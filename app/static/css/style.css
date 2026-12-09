@@ -313,6 +313,7 @@ table.data-table .row-actions { text-align: right; white-space: nowrap; }
 .flag--driver { background: var(--ok-bg); color: var(--ok-text); }
 .flag--access { background: var(--tint); color: var(--ink-soft); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .flag--admin { background: var(--blue-bg); color: var(--blue-text); }
+.flag--pickup { background: var(--ok-bg); color: var(--ok-text); }
 .flag--reset { background: var(--warn-bg); color: var(--warn-text); }
 .flag-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 
@@ -1001,6 +1002,12 @@ body.planning-view-grid .planning-grid { display: block; }
 .access-block .hint { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
 .access-fields { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
 .access-fields[hidden] { display: none; }
+/* Niveau de droits : trois boutons radio, chacun avec son explication. */
+.access-roles { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.access-role { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; margin: 0; }
+.access-role input { width: auto; margin-top: 3px; flex: none; }
+.access-role strong { display: block; font-size: 14px; }
+.access-block .access-role .hint { display: block; margin: 2px 0 0; font-weight: 400; }
 
 /* Champ dont la valeur est déduite des autres (voyageurs de l'arrêt
    qui regroupe tout le monde) : visiblement non saisissable. */

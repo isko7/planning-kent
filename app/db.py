@@ -42,6 +42,9 @@ SCHEMA_STATEMENTS = [
         personal_notes TEXT,
         can_login TINYINT(1) NOT NULL DEFAULT 0,
         is_admin TINYINT(1) NOT NULL DEFAULT 0,
+        -- Compte limité au Plan de Ramassage (voir app/auth.py) ; sans
+        -- effet sur un administrateur.
+        pickup_plan_only TINYINT(1) NOT NULL DEFAULT 0,
         must_change_password TINYINT(1) NOT NULL DEFAULT 0,
         username VARCHAR(80) NULL,
         password_hash VARCHAR(255) NULL,
@@ -352,6 +355,7 @@ MIGRATIONS = [
     "ALTER TABLE mission_legs ADD COLUMN from_longitude DOUBLE NULL",
     "ALTER TABLE mission_legs ADD COLUMN to_latitude DOUBLE NULL",
     "ALTER TABLE mission_legs ADD COLUMN to_longitude DOUBLE NULL",
+    "ALTER TABLE crew ADD COLUMN pickup_plan_only TINYINT(1) NOT NULL DEFAULT 0",
 ]
 
 # Elargissements de colonnes existantes. Contrairement aux ALTER ... ADD
