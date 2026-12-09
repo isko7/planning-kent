@@ -254,7 +254,7 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   Google Agenda (le chemin à suivre aussi pour Samsung Calendar et les autres
   agendas Android, via le compte Google du téléphone), Calendrier iPhone, et
   le fichier .ics à ouvrir tel quel. Voir `CALENDAR_FEED_TOKEN`.
-- **Plan de Ramassage** (écran indépendant, réservé aux administrateurs) :
+- **Plan de Ramassage** (écran indépendant, ouvert aux administrateurs et aux comptes « plan de ramassage ») :
   une liste d'adresses saisies dans n'importe quel ordre — avec la même
   recherche d'adresse que les arrêts du BC — qu'un bouton remet dans l'ordre
   du trajet le plus court, carte à l'appui. Rien n'est imposé : le calcul
@@ -281,15 +281,43 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   la main fait référence. Saisie libre ou choix dans le sélecteur, comme
   partout ailleurs (voir **Saisie des heures**), affichage à la mode de
   l'application : « 6 », « 630 », « 6:30 » ou « 6h30 » donnent tous « 06h30 ».
-  **Navettes** (section du bas, indépendante de l'itinéraire ci-dessus) : des
+  **Navettes** (section du haut, indépendante de l'itinéraire plus bas) : des
   points de ramassage avec leur nombre de voyageurs, une destination commune
-  et son heure d'arrivée, des navettes de N places (8 par défaut). Priorités,
-  dans cet ordre : remplir les navettes au maximum, donc en avoir le moins
-  possible, puis raccourcir les trajets. Chacune reçoit son ordre de passage
-  le plus court jusqu'à la destination, les heures de ramassage déduites à
-  rebours de l'heure d'arrivée, le tracé sur une carte (une couleur par navette) et un lien de
-  navigation. La répartition se fait à vol d'oiseau (aucune clé requise) ;
-  les distances, durées et heures affichées, elles, viennent de la route.
+  et son heure d'arrivée, des navettes de N places (8 par défaut). Le calcul
+  cherche des navettes **aussi directes que possible** vers la destination —
+  pas de tournée en zigzag à travers la région (Cosne → Bourges → Amboise →
+  Orléans…) — en roulant le moins possible : son coût compte les km des
+  navettes, plus les km que chaque arrêt passe à bord avant d'arriver
+  (`routing.DETOUR_WEIGHT`), ce qui punit les détours. Le nombre de navettes
+  n'est plus minimisé pour lui-même : il reste entre **Navettes min** et
+  **Navettes max** (vides = indifférent ; le maximum ne descend pas sous ce
+  qu'imposent les places). Construction par économies (Clarke & Wright), puis
+  recherche locale — déplacements et échanges d'arrêts, échanges de fins de
+  parcours, fusions, coupures —, rejouées sur quelques variantes, en moins
+  d'une seconde pour 40 adresses (`routing.plan_shuttles`).
+  **Adresse de relais** (facultative) : une navette peut y finir et laisser
+  ses voyageurs à une autre qui passe à proximité, laquelle les emmène à la
+  destination. Celle qui reprend passe par le relais à la place la moins
+  coûteuse, et ses places doivent suffire pour tout le monde. Le calcul ne
+  s'en sert que si c'est moins coûteux, changement de navette compris
+  (`routing.TRANSFER_DETOUR_KM`). La navette qui finit au relais y arrive 10
+  minutes avant le passage de l'autre (`routing.RELAY_TRANSFER_MINUTES`) ;
+  ses heures de ramassage en découlent.
+  Chaque navette reçoit les heures de ramassage déduites à rebours de l'heure
+  d'arrivée, le tracé sur une carte (une couleur par navette, le relais
+  marqué R) et un lien de navigation. La répartition se fait à vol d'oiseau
+  (aucune clé requise) ; les distances, durées et heures affichées, elles,
+  viennent de la route.
+  **Retouches à la main** : une adresse se **glisse d'une navette à l'autre**
+  par sa poignée ⠿ (ou à une autre place dans la même) ; distances, durées et
+  heures des navettes touchées sont aussitôt recalculées par la route, les
+  autres gardent leur itinéraire. Un déplacement qui ferait dépasser les
+  places — relais compris — est refusé, avec un message, et la carte en
+  cause tremble. **+ Ajouter une navette** ouvre une carte vide où déposer
+  des adresses (une navette vide se retire de son ×). Avec un relais, chaque
+  carte dit où la navette finit : à la destination, ou au relais vers telle
+  autre navette. Ces retouches vivent dans la page : un nouveau calcul les
+  remplace.
   Un sélecteur **« Itinéraires »** choisit qui les calcule, pour les deux
   sections de l'écran : **Google Maps** (dans le navigateur) ou **TomTom**
   (côté serveur, trafic du moment — sa clé ne sort pas du serveur). Le choix

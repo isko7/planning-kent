@@ -16,11 +16,13 @@ Aucune dépendance supplémentaire : urllib de la stdlib, comme le reste
 des appels sortants de l'application.
 """
 import json
+import random
 import re
+import time
 import urllib.parse
 import urllib.request
 from datetime import datetime
-from math import asin, atan2, cos, radians, sin, sqrt
+from math import asin, cos, radians, sin, sqrt
 
 from app.config import COMPANY, TOMTOM_API_KEY
 from app.places import find_place, format_coordinates, place_point
@@ -546,255 +548,427 @@ def shortest_tour_order(points):
 
 # ------------------------------------------------- navettes (ramassage)
 # Répartir des points de ramassage entre plusieurs navettes qui convergent
-# toutes vers un même lieu (gare, aéroport, site) : le moins de navettes
-# possible — leur nombre est d'abord dicté par les places — puis le trajet
-# le plus court pour chacune. Écran Plan de Ramassage, section « Navettes ».
+# toutes vers un même lieu (gare, aéroport, site). Écran Plan de Ramassage,
+# section « Navettes ».
+#
+# Ce qu'on cherche : des navettes aussi directes que possible vers la
+# destination, sans tournée en zigzag à travers la région. Le nombre de
+# navettes n'est pas minimisé pour lui-même : il est encadré par les bornes
+# saisies (minimum, maximum), et au-delà c'est le coût qui tranche.
+#
+# Le coût d'une répartition est la somme, sur chaque tronçon parcouru, de
+# « km × (1 + DETOUR_WEIGHT × arrêts déjà desservis) » : les kilomètres des
+# navettes, plus les kilomètres que chaque arrêt passe à bord avant la
+# destination. Le second terme est ce qui rend les navettes directes — une
+# navette qui fait le tour de la région avant de filer vers la destination
+# promène ses premiers voyageurs, et chaque kilomètre de trop leur est
+# compté. Il est compté par arrêt et non par voyageur : c'est la forme du
+# trajet qu'on juge, et un grand véhicule ne doit pas exploser en navettes.
+#
+# Relais (facultatif) : une navette peut finir à l'adresse de relais et y
+# laisser ses voyageurs à une autre, qui passe par là avant de rejoindre la
+# destination. Celle qui reprend passe par le relais à la place la moins
+# coûteuse ; ses places doivent suffire pour tout le monde. Le calcul ne
+# s'en sert que si c'est moins coûteux, changement de navette compris.
 MAX_SHUTTLE_STOPS = 40
+DETOUR_WEIGHT = 1.0
+# Changer de navette n'est pas gratuit (attente, bagages) : chaque arrêt dont
+# les voyageurs le font compte comme s'il avait fait ce détour en plus.
+TRANSFER_DETOUR_KM = 20.0
+# Avance de la navette qui arrive au relais sur celle qui reprend ses
+# voyageurs (heures de ramassage, calculées dans le navigateur).
+RELAY_TRANSFER_MINUTES = 10
+# Ordre de passage exact (programmation dynamique) jusqu'à ce nombre de
+# points dans une navette ; au-delà, recherche locale.
+EXACT_ORDER_MAX = 8
+# Recherche locale : améliorations successives, plafonnées. La construction
+# est rejouée en quelques variantes tirées au sort (graine fixe : mêmes
+# adresses, même résultat), dans la limite d'un temps de calcul.
+MAX_PASSES = 400
+RESTARTS = 6
+SOLVE_SECONDS = 0.8
 
 
-def shortest_path_to(points, end):
-    """Ordre des `points` pour que le trajet qui les enchaîne puis rejoint
-    `end` soit le plus court. Le point de départ reste libre : c'est la
-    destination, commune à toutes les navettes, qui est imposée."""
-    n = len(points)
-    if n <= 1:
-        return list(range(n))
-    dist = [[haversine_km(a, b) for b in points] for a in points]
-    to_end = [haversine_km(point, end) for point in points]
+class _ShuttlePlanner:
+    """Les nœuds sont numérotés : 0..n-1 les arrêts, n le relais, n+1 la
+    destination. Une solution est une liste de navettes [ordre, tronc] :
+    `ordre` est le tuple des arrêts dans l'ordre de passage (sans le relais),
+    `tronc` l'indice de la navette qui reprend les voyageurs au relais, ou
+    None pour une navette qui va jusqu'à la destination."""
 
-    def length(seq):
-        return sum(dist[seq[i]][seq[i + 1]] for i in range(len(seq) - 1)) + to_end[seq[-1]]
+    def __init__(self, points, demands, destination, seats, relay=None):
+        self.n = n = len(points)
+        self.R, self.E = n, n + 1
+        nodes = list(points) + [relay or destination, destination]
+        self.D = [[haversine_km(a, b) for b in nodes] for a in nodes]
+        self.q = list(demands)
+        self.seats = seats
+        self.has_relay = relay is not None
+        self._quick = {}
+        self._exact = {}
+        # Voisins de chaque arrêt, du plus proche au plus loin : déplacements
+        # et échanges ne sont tentés qu'avec les navettes des plus proches.
+        self.near = [sorted((j for j in range(n) if j != i), key=lambda j: self.D[i][j])
+                     for i in range(n)]
 
-    candidates = [_nearest_neighbour(dist, n, start) for start in range(n)]
-    candidates.append(list(range(n)))
-    candidates.sort(key=length)
-    results = [_improve(c, length) for c in candidates[:IMPROVED_STARTS]]
-    return min(results, key=lambda r: r[1])[0]
+    # ------------------------------------------------------------ coûts
+    def load(self, order):
+        q = self.q
+        return sum(q[i] for i in order)
 
+    def boardings(self, sol):
+        """Arrêts dont les voyageurs sont repris au relais, par navette."""
+        board = [0] * len(sol)
+        for order, trunk in sol:
+            if trunk is not None:
+                board[trunk] += len(order)
+        return board
 
-def route_length_to(points, end):
-    """Longueur du trajet qui enchaîne `points` dans cet ordre puis rejoint
-    `end`, en km."""
-    if not points:
-        return 0.0
-    legs = [haversine_km(points[i], points[i + 1]) for i in range(len(points) - 1)]
-    return sum(legs) + haversine_km(points[-1], end)
+    def transferred(self, sol):
+        """Voyageurs repris au relais, par navette."""
+        out = [0] * len(sol)
+        for order, trunk in sol:
+            if trunk is not None:
+                out[trunk] += self.load(order)
+        return out
 
+    def _seq_cost(self, seq, end, boarding):
+        """Coût d'un parcours, dans cet ordre, jusqu'à `end` (voir plus haut).
+        Le relais compte pour les arrêts dont il reprend les voyageurs."""
+        D, R = self.D, self.R
+        aboard = 0
+        cost = 0.0
+        last = len(seq) - 1
+        for i, v in enumerate(seq):
+            aboard += boarding if v == R else 1
+            cost += D[v][seq[i + 1] if i < last else end] * (1 + DETOUR_WEIGHT * aboard)
+        return cost
 
-def _sweep_groups(points, demands, destination, seats, start, limit):
-    """Balayage : les points sont pris dans l'ordre où ils tournent autour de
-    la destination, en partant du `start`-ième, et remplissent une navette
-    jusqu'à ce que les places manquent. None si le tour demande plus de
-    navettes que `limit`."""
-    order = sorted(range(len(points)),
-                   key=lambda i: atan2(points[i][0] - destination[0],
-                                       points[i][1] - destination[1]))
-    order = order[start:] + order[:start]
-    groups, current, load = [], [], 0
-    for index in order:
-        if current and load + demands[index] > seats:
-            groups.append(current)
-            current, load = [], 0
-        current.append(index)
-        load += demands[index]
-    if current:
-        groups.append(current)
-    return None if limit and len(groups) > limit else groups
+    def quick(self, order, feeder, boarding):
+        """(coût, parcours) d'une navette dont l'ordre des arrêts est donné ;
+        le relais, s'il faut y passer, va là où il coûte le moins."""
+        key = (order, feeder, boarding)
+        hit = self._quick.get(key)
+        if hit:
+            return hit
+        end = self.R if feeder else self.E
+        if boarding:
+            cost, seq = min(
+                ((self._seq_cost(s, end, boarding), s) for s in
+                 (order[:p] + (self.R,) + order[p:] for p in range(len(order) + 1))),
+                key=lambda pair: pair[0])
+        else:
+            seq = order
+            cost = self._seq_cost(seq, end, 0) if order else 0.0
+        if feeder:
+            cost += DETOUR_WEIGHT * TRANSFER_DETOUR_KM * len(order)
+        self._quick[key] = (cost, seq)
+        return cost, seq
 
+    def exact(self, stops, feeder, boarding):
+        """(coût, parcours) d'une navette, dans son meilleur ordre de passage."""
+        key = (frozenset(stops), feeder, boarding)
+        hit = self._exact.get(key)
+        if hit:
+            return hit
+        nodes = list(stops) + ([self.R] if boarding else [])
+        end = self.R if feeder else self.E
+        if not nodes:
+            cost, seq = 0.0, ()
+        elif len(nodes) <= EXACT_ORDER_MAX:
+            cost, seq = self._dp_order(nodes, end, boarding)
+        else:
+            cost, seq = self._local_order(nodes, end, boarding)
+        if feeder:
+            cost += DETOUR_WEIGHT * TRANSFER_DETOUR_KM * len(stops)
+        self._exact[key] = (cost, seq)
+        return cost, seq
 
-def _fill_score(groups, demands):
-    """Mesure du remplissage : la somme des carrés des charges. À nombre de
-    navettes égal, elle est d'autant plus grande que les navettes sont
-    remplies à ras bord plutôt qu'à moitié (8 + 2 l'emporte sur 5 + 5).
-    C'est la priorité de l'écran : remplir, puis réduire le nombre de
-    navettes, et seulement ensuite raccourcir les trajets."""
-    return sum(sum(demands[i] for i in group) ** 2 for group in groups)
-
-
-def _groups_length(groups, points, destination):
-    return sum(route_length_to([points[i] for i in group], destination) for group in groups)
-
-
-def _order_groups(groups, points, destination):
-    """Chaque navette remise dans son ordre de passage le plus court."""
-    return [[group[i] for i in shortest_path_to([points[j] for j in group], destination)]
-            for group in groups]
-
-
-def _empty_smallest(groups, points, demands, destination, seats, needed):
-    """Cherche à supprimer des navettes : la moins chargée est vidée dans les
-    autres, ses points allant chacun là où le détour est le plus court.
-
-    Le balayage remplit dans l'ordre où les points tournent autour de la
-    destination ; il laisse parfois une navette à moitié vide alors que des
-    sièges libres ailleurs auraient suffi. On s'arrête dès qu'une navette ne
-    peut plus être vidée, ou quand le minimum imposé par les places est
-    atteint."""
-    while len(groups) > needed:
-        loads = [sum(demands[i] for i in group) for group in groups]
-        smallest = min(range(len(groups)), key=lambda k: loads[k])
-        rest = [list(group) for k, group in enumerate(groups) if k != smallest]
-        spare = sorted(groups[smallest], key=lambda i: -demands[i])
-        placed = 0
-        for point in spare:
-            best = None
-            for k, group in enumerate(rest):
-                if sum(demands[i] for i in group) + demands[point] > seats:
+    def _dp_order(self, nodes, end, boarding):
+        """Ordre optimal, construit à rebours depuis l'arrivée : quand on place
+        un point devant ceux déjà choisis, on sait combien d'arrêts sont à bord
+        sur le tronçon qui en part — tous, moins ceux desservis après lui."""
+        D, R = self.D, self.R
+        k = len(nodes)
+        weights = [boarding if v == R else 1 for v in nodes]
+        total = sum(weights)
+        size = 1 << k
+        after = [0] * size
+        for mask in range(1, size):
+            low = mask & -mask
+            after[mask] = after[mask ^ low] + weights[low.bit_length() - 1]
+        inf = float("inf")
+        dp = [[inf] * k for _ in range(size)]
+        nxt = [[-1] * k for _ in range(size)]
+        for i, v in enumerate(nodes):
+            dp[1 << i][i] = D[v][end] * (1 + DETOUR_WEIGHT * total)
+        for mask in range(1, size):
+            row = dp[mask]
+            factor = 1 + DETOUR_WEIGHT * (total - after[mask])
+            for i in range(k):
+                base = row[i]
+                if base == inf:
                     continue
-                before = route_length_to([points[i] for i in group], destination)
-                ordered = [(group + [point])[i] for i in
-                           shortest_path_to([points[j] for j in group + [point]], destination)]
-                after = route_length_to([points[i] for i in ordered], destination)
-                if best is None or after - before < best[0]:
-                    best = (after - before, k, ordered)
+                vi = nodes[i]
+                for u in range(k):
+                    bit = 1 << u
+                    if mask & bit:
+                        continue
+                    value = base + D[nodes[u]][vi] * factor
+                    if value < dp[mask | bit][u]:
+                        dp[mask | bit][u] = value
+                        nxt[mask | bit][u] = i
+        full = size - 1
+        first = min(range(k), key=lambda i: dp[full][i])
+        seq, mask, i = [], full, first
+        while i != -1:
+            seq.append(nodes[i])
+            mask, i = mask ^ (1 << i), nxt[mask][i]
+        return dp[full][first], tuple(seq)
+
+    def _local_order(self, nodes, end, boarding):
+        """Grande navette : plus proche voisin, puis recherche locale."""
+        local = [[self.D[a][b] for b in nodes] for a in nodes]
+
+        def length(seq):
+            return self._seq_cost([nodes[i] for i in seq], end, boarding)
+
+        starts = sorted((_nearest_neighbour(local, len(nodes), s) for s in range(len(nodes))),
+                        key=length)
+        order, cost = min((_improve(s, length) for s in starts[:3]), key=lambda r: r[1])
+        return cost, tuple(nodes[i] for i in order)
+
+    # -------------------------------------------------------- solutions
+    def total(self, sol):
+        board = self.boardings(sol)
+        return sum(self.quick(order, trunk is not None, board[k])[0]
+                   for k, (order, trunk) in enumerate(sol))
+
+    def valid(self, sol):
+        extra = self.transferred(sol)
+        for index, (order, trunk) in enumerate(sol):
+            if not order or self.load(order) + extra[index] > self.seats:
+                return False
+            if trunk is not None and (trunk == index or sol[trunk][1] is not None):
+                return False
+        return True
+
+    def polish(self, sol):
+        """Chaque navette remise dans son meilleur ordre de passage."""
+        board = self.boardings(sol)
+        return [[tuple(v for v in self.exact(order, trunk is not None, board[k])[1]
+                       if v != self.R), trunk]
+                for k, (order, trunk) in enumerate(sol)]
+
+    @staticmethod
+    def without(sol, index):
+        """La solution sans la navette `index` (que plus personne ne rejoint) :
+        les indices de tronc qui la suivent sont décalés."""
+        out = []
+        for k, (order, trunk) in enumerate(sol):
+            if k != index:
+                out.append([order, trunk - 1 if trunk is not None and trunk > index else trunk])
+        return out
+
+    def insert_best(self, order, stop, feeder, boarding):
+        return min((order[:p] + (stop,) + order[p:] for p in range(len(order) + 1)),
+                   key=lambda cand: self.quick(cand, feeder, boarding)[0])
+
+    # ------------------------------------------------------ construction
+    def savings(self, rng=None):
+        """Économies (Clarke & Wright) : chaque arrêt part seul, puis une
+        navette en rejoint une autre au lieu d'aller à la destination — la
+        fusion qui fait le plus baisser le coût d'abord, tant qu'il baisse.
+        Avec `rng`, une des trois meilleures est tirée au sort."""
+        sol = [[(i,), None] for i in range(self.n)]
+        while True:
+            options = []
+            for a in range(len(sol)):
+                for b in range(len(sol)):
+                    if a == b or self.load(sol[a][0]) + self.load(sol[b][0]) > self.seats:
+                        continue
+                    merged = sol[a][0] + sol[b][0]
+                    gain = (self.quick(sol[a][0], False, 0)[0] + self.quick(sol[b][0], False, 0)[0]
+                            - self.quick(merged, False, 0)[0])
+                    if gain > 1e-9:
+                        options.append((gain, a, b, merged))
+            if not options:
+                return sol
+            options.sort(key=lambda option: -option[0])
+            _, a, b, merged = options[rng.randrange(min(3, len(options)))] if rng else options[0]
+            sol[b] = [merged, None]
+            sol = self.without(sol, a)
+
+    def fit_count(self, sol, kmin, kmax):
+        """Ramène le nombre de navettes dans les bornes : les fusions les moins
+        coûteuses au-dessus du maximum, les coupures en dessous du minimum."""
+        while kmax and len(sol) > kmax:
+            best = None
+            for a in range(len(sol)):
+                for b in range(len(sol)):
+                    if a == b or self.load(sol[a][0]) + self.load(sol[b][0]) > self.seats:
+                        continue
+                    new = [list(x) for x in sol]
+                    new[b][0] = tuple(self.exact(sol[a][0] + sol[b][0], False, 0)[1])
+                    new = self.without(new, a)
+                    value = self.total(new)
+                    if best is None or value < best[0]:
+                        best = (value, new)
+            if best is None:
+                raise RoutingError(f"Impossible de tout répartir en {kmax} navette"
+                                   f"{'s' if kmax > 1 else ''} : les places ne suffisent pas.")
+            sol = best[1]
+        while len(sol) < kmin:
+            best = None
+            for a in range(len(sol)):
+                order = sol[a][0]
+                for i in range(1, len(order)):
+                    new = [list(x) for x in sol]
+                    new[a][0] = order[i:]
+                    new.append([order[:i], None])
+                    new = self.polish(new)
+                    value = self.total(new)
+                    if best is None or value < best[0]:
+                        best = (value, new)
+            sol = best[1]
+        return sol
+
+    # ---------------------------------------------------------- voisinage
+    def neighbours(self, sol, kmin, kmax):
+        """Solutions voisines (pas forcément valides : voir `valid`)."""
+        count = len(sol)
+        where = {stop: k for k, (order, _) in enumerate(sol) for stop in order}
+        board = self.boardings(sol)
+
+        def copy():
+            return [list(x) for x in sol]
+
+        # 1. Déplacer un arrêt vers la navette d'un de ses voisins, ou seul.
+        for stop in range(self.n):
+            a = where[stop]
+            rest = tuple(s for s in sol[a][0] if s != stop)
+            targets = []
+            for other in self.near[stop][:8]:
+                if where[other] != a and where[other] not in targets:
+                    targets.append(where[other])
+            for b in targets:
+                new = copy()
+                new[b][0] = self.insert_best(sol[b][0], stop, sol[b][1] is not None, board[b])
+                if rest:
+                    new[a][0] = rest
+                    yield new
+                elif count > kmin and not board[a]:
+                    yield self.without(new, a)
+            if rest and count < kmax:
+                new = copy()
+                new[a][0] = rest
+                new.append([(stop,), None])
+                yield new
+
+        # 2. Échanger deux arrêts voisins de navettes différentes.
+        for stop in range(self.n):
+            a = where[stop]
+            for other in self.near[stop][:6]:
+                b = where[other]
+                if b == a:
+                    continue
+                new = copy()
+                new[a][0] = self.insert_best(tuple(s for s in sol[a][0] if s != stop), other,
+                                             sol[a][1] is not None, board[a])
+                new[b][0] = self.insert_best(tuple(s for s in sol[b][0] if s != other), stop,
+                                             sol[b][1] is not None, board[b])
+                yield new
+
+        # 3. Échanger les fins de parcours de deux navettes (2-opt*) : la fin
+        #    d'un parcours est ce qui mène à la destination.
+        for a in range(count):
+            for b in range(a + 1, count):
+                oa, ob = sol[a][0], sol[b][0]
+                for i in range(len(oa) + 1):
+                    for j in range(len(ob) + 1):
+                        na, nb = oa[:i] + ob[j:], ob[:j] + oa[i:]
+                        if na and nb and (na, nb) != (oa, ob):
+                            new = copy()
+                            new[a][0], new[b][0] = na, nb
+                            yield new
+
+        # 4. Fusionner deux navettes : `a` monte dans `b`, qui reprend aussi
+        #    ceux que `a` reprenait au relais.
+        if count > kmin:
+            for a in range(count):
+                for b in range(count):
+                    if a == b or (sol[b][1] is not None and board[a]):
+                        continue
+                    for merged in (sol[a][0] + sol[b][0], sol[b][0] + sol[a][0]):
+                        new = copy()
+                        new[b][0] = merged
+                        for x in new:
+                            if x[1] == a:
+                                x[1] = b
+                        if new[b][1] == b:
+                            new[b][1] = None
+                        yield self.without(new, a)
+
+        # 5. Couper une navette en deux — la tête va à la destination, ou au
+        #    relais où la queue la reprend.
+        if count < kmax:
+            for a in range(count):
+                order = sol[a][0]
+                for i in range(1, len(order)):
+                    for trunk in ((None, a) if self.has_relay and sol[a][1] is None else (None,)):
+                        new = copy()
+                        new[a][0] = order[i:]
+                        new.append([order[:i], trunk])
+                        yield new
+
+        # 6. Relais : une navette finit au relais, change de navette qui la
+        #    reprend, ou repart jusqu'à la destination.
+        if self.has_relay:
+            for a in range(count):
+                if board[a]:
+                    continue
+                for trunk in [None] + [b for b in range(count) if b != a and sol[b][1] is None]:
+                    if trunk != sol[a][1]:
+                        new = copy()
+                        new[a][1] = trunk
+                        yield new
+
+    def improve(self, sol, kmin, kmax):
+        """Recherche locale : la meilleure solution voisine, tant qu'elle fait
+        mieux que la solution en cours."""
+        current = self.total(sol)
+        for _ in range(MAX_PASSES):
+            best = None
+            for cand in self.neighbours(sol, kmin, kmax):
+                if self.valid(cand):
+                    value = self.total(cand)
+                    if value < current - 1e-6 and (best is None or value < best[0]):
+                        best = (value, cand)
             if best is None:
                 break
-            rest[best[1]] = best[2]
-            placed += 1
-        if placed < len(spare):
-            break  # navette impossible à vider : on garde la répartition
-        groups = rest
-    return groups
+            sol = self.polish(best[1])
+            current = self.total(sol)
+        return sol
 
 
-# Au-delà, on arrête les échanges : le gain devient marginal et le temps
-# de calcul, lui, ne l'est pas.
-MAX_EXCHANGES = 300
-
-
-def _exchange(groups, points, demands, destination, seats):
-    """Échanges entre navettes, tant qu'ils améliorent la répartition.
-
-    Trois familles, de la plus simple à la plus utile : déplacer un point
-    d'une navette à l'autre, échanger deux points, échanger un point contre
-    deux. Cette dernière n'est pas un luxe — quand les navettes sont pleines,
-    c'est souvent le seul mouvement possible : reprendre un arrêt à deux
-    voyageurs en rendant deux arrêts à un voyageur.
-
-    L'ordre des priorités décide de ce qu'on accepte : mieux rempli passe
-    même si c'est plus long, à remplissage égal il faut raccourcir, et vider
-    une navette au profit d'une autre à moitié pleine ne passe jamais.
-
-    Chaque échange accepté relance la recherche : les listes viennent de
-    changer, continuer à les parcourir perdrait des points.
-    """
-    to_dest = [haversine_km(point, destination) for point in points]
-    between = {}
-
-    def gap(i, j):
-        key = (i, j) if i < j else (j, i)
-        if key not in between:
-            between[key] = haversine_km(points[i], points[j])
-        return between[key]
-
-    def quick(group):
-        """Longueur approchée d'une navette : plus proche voisin depuis le
-        point le plus éloigné de la destination, sans recherche locale. Elle
-        sert à écarter les échanges sans intérêt — les rares qui passent sont
-        ensuite recalculés pour de bon."""
-        if not group:
-            return 0.0
-        remaining = list(group)
-        current = max(remaining, key=lambda i: to_dest[i])
-        remaining.remove(current)
-        total = 0.0
-        while remaining:
-            closest = min(remaining, key=lambda i: gap(current, i))
-            total += gap(current, closest)
-            remaining.remove(closest)
-            current = closest
-        return total + to_dest[current]
-
-    def rebuilt(group):
-        ordered = [group[i] for i in shortest_path_to([points[j] for j in group], destination)]
-        return ordered, route_length_to([points[i] for i in ordered], destination)
-
-    loads = [sum(demands[i] for i in group) for group in groups]
-    lengths = [route_length_to([points[i] for i in group], destination) for group in groups]
-
-    def worth(a, b, take_a, take_b):
-        """L'échange (les points `take_a` de a contre `take_b` de b) est-il
-        bon à prendre ? Renvoie les deux navettes recalculées, ou None."""
-        left = [i for i in groups[a] if i not in take_a] + list(take_b)
-        right = [i for i in groups[b] if i not in take_b] + list(take_a)
-        if not left or not right:
-            return None
-        load_left = sum(demands[i] for i in left)
-        load_right = sum(demands[i] for i in right)
-        if load_left > seats or load_right > seats:
-            return None
-        fill_before = loads[a] ** 2 + loads[b] ** 2
-        fill_after = load_left ** 2 + load_right ** 2
-        if fill_after < fill_before:
-            return None
-        if fill_after == fill_before:
-            # Remplissage identique : il faut y gagner en distance. Tri
-            # rapide d'abord, calcul complet seulement si ça vaut le coup.
-            if quick(left) + quick(right) >= quick(groups[a]) + quick(groups[b]) - 1e-9:
-                return None
-        ordered_left, length_left = rebuilt(left)
-        ordered_right, length_right = rebuilt(right)
-        if fill_after == fill_before and length_left + length_right >= lengths[a] + lengths[b] - 1e-9:
-            return None
-        return ordered_left, length_left, ordered_right, length_right
-
-    def apply(a, b, result):
-        groups[a], lengths[a], groups[b], lengths[b] = result
-        loads[a] = sum(demands[i] for i in groups[a])
-        loads[b] = sum(demands[i] for i in groups[b])
-
-    def pairs(group):
-        for i in range(len(group)):
-            for j in range(i + 1, len(group)):
-                yield (group[i], group[j])
-
-    def one_exchange():
-        """Premier échange qui améliore la répartition, appliqué aussitôt."""
-        for a in range(len(groups)):
-            for b in range(len(groups)):
-                if a == b:
-                    continue
-                for point in groups[a]:
-                    result = worth(a, b, (point,), ())
-                    if result:
-                        apply(a, b, result)
-                        return True
-                for first in groups[a]:
-                    for second in groups[b]:
-                        result = worth(a, b, (first,), (second,))
-                        if result:
-                            apply(a, b, result)
-                            return True
-                    for couple in pairs(groups[b]):
-                        result = worth(a, b, (first,), couple)
-                        if result:
-                            apply(a, b, result)
-                            return True
-        return False
-
-    for _ in range(MAX_EXCHANGES):
-        if not one_exchange():
-            break
-    return [group for group in groups if group]
-
-
-def plan_shuttles(points, demands, destination, seats, limit=None):
+def plan_shuttles(points, demands, destination, seats, max_shuttles=None, min_shuttles=None,
+                  relay=None):
     """Répartit des points de ramassage entre des navettes de `seats` places
-    qui rejoignent toutes `destination`.
+    qui rejoignent toutes `destination` — directement, ou par le `relay` où
+    une autre les reprend (voir plus haut).
 
-    Les priorités, dans cet ordre : remplir les navettes au maximum (donc en
-    avoir le moins possible), puis raccourcir les trajets. C'est ce que
-    départagent _fill_score et la longueur, partout où deux répartitions sont
-    comparées.
+    `min_shuttles` / `max_shuttles` : bornes du nombre de navettes, relais
+    compris (vide = aucune ; le maximum ne peut pas descendre sous ce que les
+    places imposent). Trois temps : construction par économies, ajustement
+    aux bornes, recherche locale — rejoués sur quelques variantes, la
+    meilleure gagne.
 
-    `limit` : nombre de navettes à ne pas dépasser (vide = seulement ce que
-    les places imposent). Trois temps : balayage autour de la destination —
-    tenté depuis chaque point, un balayage mal commencé coupant en deux un
-    groupe naturel —, ordre de passage le plus court pour chaque navette,
-    puis échanges entre navettes (voir _exchange).
-
-    Renvoie une liste de listes d'indices, une par navette, les plus longues
-    d'abord.
+    Renvoie une liste de navettes, chacune un dict : `stops` (indices des
+    arrêts, dans l'ordre de passage), `trunk` (indice de la navette qui
+    reprend ses voyageurs au relais, ou None) et `relay_at` (pour une navette
+    qui en reprend : rang du relais parmi ses arrêts). Les navettes qui vont
+    à la destination d'abord, les plus longues en tête, chacune suivie de
+    celles qu'elle reprend au relais.
     """
     if not points:
         return []
@@ -804,30 +978,62 @@ def plan_shuttles(points, demands, destination, seats, limit=None):
         raise RoutingError(
             f"Un arrêt demande plus de {seats} places : aucune navette ne peut le prendre seul.")
     needed = -(-sum(demands) // seats)  # division entière, arrondie vers le haut
-    if limit and limit < needed:
+    kmax = max_shuttles or None
+    kmin = max(min_shuttles or 0, 1)
+    if kmax and kmax < needed:
         raise RoutingError(
             f"{sum(demands)} voyageurs à {seats} places par navette : il en faut au moins {needed}.")
+    if kmax and kmin > kmax:
+        raise RoutingError("Le nombre minimum de navettes dépasse le maximum.")
+    if kmin > len(points):
+        raise RoutingError(f"{kmin} navettes au minimum pour {len(points)} adresse"
+                           f"{'s' if len(points) > 1 else ''} : il faut au moins une adresse "
+                           f"par navette.")
 
+    planner = _ShuttlePlanner(points, demands, destination, seats, relay)
+    rng = random.Random(len(points) * 7919 + sum(demands))
+    deadline = time.monotonic() + SOLVE_SECONDS
     best = None
-    for start in range(len(points)):
-        groups = _sweep_groups(points, demands, destination, seats, start, limit)
-        if groups is None:
-            continue
-        score = (len(groups), -_fill_score(groups, demands),
-                 _groups_length(groups, points, destination))
-        if best is None or score < best[0]:
-            best = (score, groups)
-    if best is None:
-        # Aucun balayage ne tient dans la limite (places très fragmentées) :
-        # on repart du plus simple, quitte à dépasser d'une navette.
-        best = (None, _sweep_groups(points, demands, destination, seats, 0, None))
+    for attempt in range(RESTARTS + 1):
+        sol = planner.polish(planner.savings(rng if attempt else None))
+        sol = planner.fit_count(sol, kmin, kmax)
+        sol = planner.improve(sol, kmin, kmax or len(points))
+        value = planner.total(sol)
+        if best is None or value < best[0] - 1e-6:
+            best = (value, sol)
+        if time.monotonic() > deadline:
+            break
+    return _shuttle_result(planner, best[1])
 
-    groups = _order_groups(best[1], points, destination)
-    groups = _empty_smallest(groups, points, demands, destination, seats, needed)
-    groups = _exchange(groups, points, demands, destination, seats)
-    groups = _empty_smallest(groups, points, demands, destination, seats, needed)
-    groups.sort(key=lambda group: -route_length_to([points[i] for i in group], destination))
-    return groups
+
+def _shuttle_result(planner, sol):
+    """Mise en forme de `plan_shuttles` : ordre d'affichage, relais placé."""
+    board = planner.boardings(sol)
+    seqs = [planner.exact(order, trunk is not None, board[k])[1]
+            for k, (order, trunk) in enumerate(sol)]
+
+    def km(k):
+        seq = seqs[k]
+        end = planner.R if sol[k][1] is not None else planner.E
+        return sum(planner.D[a][b] for a, b in zip(seq, seq[1:] + (end,)))
+
+    shown = []
+    for k in sorted((k for k in range(len(sol)) if sol[k][1] is None), key=lambda k: -km(k)):
+        shown.append(k)
+        shown.extend(sorted((f for f in range(len(sol)) if sol[f][1] == k), key=lambda f: -km(f)))
+    rank = {k: position for position, k in enumerate(shown)}
+
+    result = []
+    for k in shown:
+        seq = seqs[k]
+        stops = [v for v in seq if v != planner.R]
+        trunk = sol[k][1]
+        result.append({
+            "stops": stops,
+            "trunk": rank[trunk] if trunk is not None else None,
+            "relay_at": seq.index(planner.R) if planner.R in seq else None,
+        })
+    return result
 
 
 # ------------------------------------------------- itinéraire TomTom

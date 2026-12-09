@@ -26,9 +26,12 @@
       <div class="planner-section__head">
         <h2>Navettes — répartition automatique</h2>
         <p class="hint">Des points de ramassage avec leur nombre de voyageurs et une destination
-          commune. Dans l'ordre : <strong>remplir les navettes au maximum</strong>, donc en avoir
-          <strong>le moins possible</strong>, et seulement ensuite raccourcir les trajets — chacune
-          suivant alors l'ordre de passage le plus court jusqu'à la destination.</p>
+          commune. Le calcul cherche des navettes <strong>aussi directes que possible</strong> vers
+          la destination — pas de tournée en zigzag à travers la région — en roulant le moins
+          possible. Le nombre de navettes reste entre le minimum et le maximum saisis. Une adresse
+          de relais permet à une navette d'y laisser ses voyageurs à une autre qui passe par là.
+          Ensuite, glissez une adresse d'une navette à l'autre par sa poignée ⠿ : distances et
+          heures suivent.</p>
       </div>
       <div class="card" id="shuttle-card"
            data-url="{{ url_for('tours.plan_shuttles_view') }}">
@@ -68,16 +71,32 @@
           </div>
         </div>
         <div class="form-grid shuttle-params">
-          <div class="field">
-            <label>Nombre de navettes</label>
-            <input type="number" id="shuttle-count" min="1" max="30" step="1" placeholder="au plus">
-            <div class="hint">Vide : autant qu'il en faut, pas une de plus.</div>
+          <div class="field" data-address-provider="{{ address_search_provider }}">
+            <label>Adresse de relais <span class="muted">(facultatif)</span></label>
+            <div class="addr-field">
+              <input type="text" id="shuttle-relay" autocomplete="off" spellcheck="false"
+                     placeholder="Orléans, gare des Aubrais">
+            </div>
+            <div class="hint">Une navette peut y déposer ses voyageurs dans une autre qui passe à
+              proximité et finit le trajet. Utilisé seulement si c'est plus court, changement de
+              navette compris.</div>
           </div>
           <div class="field">
             <label>Sièges max / navette</label>
             <input type="number" id="shuttle-seats" min="1" max="99" step="1" value="8">
           </div>
         </div>
+        <div class="form-grid shuttle-params">
+          <div class="field">
+            <label>Navettes min</label>
+            <input type="number" id="shuttle-min" min="1" max="30" step="1" placeholder="indifférent">
+          </div>
+          <div class="field">
+            <label>Navettes max</label>
+            <input type="number" id="shuttle-count" min="1" max="30" step="1" placeholder="indifférent">
+          </div>
+        </div>
+        <div class="hint">Vides : le calcul choisit le nombre de navettes, relais compris.</div>
         <div class="btn-row tour-actions">
           <label class="route-provider">
             <span>Itinéraires</span>
@@ -90,7 +109,16 @@
           <button type="button" class="btn btn--ghost" id="shuttle-clear">Vider la liste</button>
         </div>
         <div class="tour-status" id="shuttle-status" hidden></div>
+        {# Une carte par navette (shuttles.js). Les adresses s'y déplacent par
+           glisser-déposer, d'une navette à l'autre ; « Ajouter une navette »
+           ouvre une carte vide où en déposer. #}
         <div id="shuttle-results"></div>
+        <div class="btn-row shuttle-results-actions" id="shuttle-results-actions" hidden>
+          <button type="button" class="btn btn--secondary btn--sm" id="shuttle-add-card">+ Ajouter une navette</button>
+        </div>
+        {# Refus d'un déplacement (places dépassées…) : petit message
+           éphémère, lu par les lecteurs d'écran. #}
+        <div class="shuttle-toast" id="shuttle-toast" role="alert" hidden></div>
         <div class="tour-map" id="shuttle-map" hidden></div>
         <div class="hint" id="shuttle-map-note" style="margin-top:10px;"></div>
       </div>
