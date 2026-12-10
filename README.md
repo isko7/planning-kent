@@ -284,9 +284,8 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   **Navettes** (section du haut, indépendante de l'itinéraire plus bas) : des
   points de ramassage avec leur nombre de voyageurs, une destination commune
   et son heure d'arrivée, des navettes de N places (8 par défaut). Le calcul
-  cherche des navettes **aussi directes que possible** vers la destination —
-  pas de tournée en zigzag à travers la région (Cosne → Bourges → Amboise →
-  Orléans…) — en roulant le moins possible : son coût compte les km des
+  cherche des navettes **aussi directes que possible** vers la destination — 
+  en roulant le moins possible : son coût compte les km des
   navettes, plus les km que chaque arrêt passe à bord avant d'arriver
   (`routing.DETOUR_WEIGHT`), ce qui punit les détours. Le nombre de navettes
   n'est plus minimisé pour lui-même : il reste entre **Navettes min** et

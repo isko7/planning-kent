@@ -552,7 +552,7 @@ def shortest_tour_order(points):
 # section « Navettes ».
 #
 # Ce qu'on cherche : des navettes aussi directes que possible vers la
-# destination, sans tournée en zigzag à travers la région. Le nombre de
+# destination. Le nombre de
 # navettes n'est pas minimisé pour lui-même : il est encadré par les bornes
 # saisies (minimum, maximum), et au-delà c'est le coût qui tranche.
 #
