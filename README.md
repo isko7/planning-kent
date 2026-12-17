@@ -304,11 +304,9 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   n'est actif. Dans la grille, la largeur d'un jour s'ajuste en tirant le
   bord de son en-tête (au doigt comme à la souris) ; les colonnes reprennent
   des largeurs égales au rechargement, au changement de semaine, ou d'un
-  double-clic sur la poignée. Chaque mission porte en plus, sur deux lignes,
-  son **vol** (« ✈ AF 1234 - 14h30 ») et ses heures de **prise en charge et
-  de dépose** (« PEC 13h00 - Dépose 18h30 » : la première prise en charge et
-  la dernière dépose du Billet Collectif), quand elle les renseigne ; le flux
-  iCalendar les reprend dans sa description.
+  double-clic sur la poignée. Une mission qui a un vol porte une ligne de
+  plus : « 🛬 AF 1234 - 14h30 » (icône du sens, numéro, heure) ; le flux
+  iCalendar reprend la phrase complète du vol dans sa description.
   **Planning v2** (à l'essai, bouton « 🧪 Planning v2 ») : les axes échangés,
   **un jour par ligne et les heures de 00h à 24h en colonnes**, sur toute la
   largeur de l'écran. Les missions qui se chevauchent ne se partagent plus

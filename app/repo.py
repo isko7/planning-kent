@@ -715,29 +715,6 @@ def attach_legs(missions):
     return missions
 
 
-def attach_stops(missions):
-    """Complète chaque mission de `missions` avec ses arrêts (`m['stops']`,
-    type et heure seulement, dans l'ordre du Billet Collectif), en une seule
-    requête IN comme attach_legs — pour les heures de prise en charge et de
-    dépose du planning."""
-    if not missions:
-        return missions
-    ids = [m["id"] for m in missions]
-    with get_db() as db:
-        placeholders = ",".join(["?"] * len(ids))
-        stops = rows_to_dicts(db.execute(
-            f"""SELECT mission_id, stop_type, stop_time FROM mission_stops
-                WHERE mission_id IN ({placeholders}) ORDER BY mission_id, position""",
-            ids,
-        ).fetchall())
-    by_mission = {}
-    for stop in stops:
-        by_mission.setdefault(stop["mission_id"], []).append(stop)
-    for m in missions:
-        m["stops"] = by_mission.get(m["id"], [])
-    return missions
-
-
 def get_linked_mission_ids(mission_id):
     with get_db() as db:
         rows = db.execute(
@@ -774,7 +751,7 @@ def list_missions_for_planning(date_from, date_to, driver_id=None):
     """Missions d'une période (bornes incluses) avec leurs trajets, pour le
     planning/calendrier."""
     missions = list_missions(driver_id=driver_id, date_from=date_from, date_to=date_to, ascending=True)
-    return attach_stops(attach_legs(missions))
+    return attach_legs(missions)
 
 
 def get_mission(mission_id):

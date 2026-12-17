@@ -70,6 +70,11 @@ WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 WEEKDAY_NAMES = {"mon": "lundi", "tue": "mardi", "wed": "mercredi", "thu": "jeudi",
                  "fri": "vendredi", "sat": "samedi", "sun": "dimanche"}
 
+# AirLabs est derrière Cloudflare, qui refuse la signature par défaut de
+# urllib (« Python-urllib/3.x » : erreur 1010, HTTP 403) : un User-Agent
+# propre à l'application est indispensable — le même que routing.py.
+USER_AGENT = "planning-kent/1.0"
+
 # Recherche par ville : écart toléré avec l'heure donnée, et vols au plus
 # dont on cherche les heures un à un quand la formule ne les donne pas.
 SEARCH_WINDOW_MINUTES = 3 * 60
@@ -112,7 +117,7 @@ def _call(endpoint, ttl=CACHE_SECONDS, **params):
         return cached[1]
     query = urllib.parse.urlencode({**params, "api_key": AIRLABS_API_KEY})
     req = urllib.request.Request(f"{AIRLABS_API_URL}/{endpoint}?{query}",
-                                 headers={"Accept": "application/json"})
+                                 headers={"Accept": "application/json", "User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
             data = json.loads(resp.read().decode("utf-8") or "{}")
@@ -120,6 +125,9 @@ def _call(endpoint, ttl=CACHE_SECONDS, **params):
         if e.code == 429:
             raise FlightLookupError("Quota AirLabs atteint pour le moment : réessayez plus tard, "
                                     "ou saisissez le vol à la main.", 503) from None
+        if e.code == 403:
+            raise FlightLookupError("AirLabs a refusé la requête (403) : réessayez plus tard, ou saisissez "
+                                    "le vol à la main.", 502) from None
         raise FlightLookupError(f"AirLabs a répondu {e.code}.", 502) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise FlightLookupError("AirLabs injoignable pour le moment : réessayez plus tard.", 502) from None
