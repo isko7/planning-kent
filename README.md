@@ -205,16 +205,15 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   **🔎 Trouver le vol** (ville et heure → numéro : les vols réguliers entre
   la ville et l'aéroport de la mission — Roissy, Orly ou Beauvais d'après
   les arrêts, à défaut Roissy et Orly —, les plus proches de l'heure en
-  tête). Ce que permet la **formule gratuite** d'AirLabs : le vol portant
-  ce numéro **s'il est en cours, tout juste posé ou prévu dans les
-  prochaines heures**, avec ses heures prévues (même horaire chaque jour
-  pour un vol régulier — la date réelle est rappelée quand elle n'est pas
-  celle de la mission). Un vol qui ne vole pas ces heures-là (vol de
-  certains jours seulement, vol saisonnier) n'y est pas : la recherche
-  consulte alors la base des vols réguliers, qui dit si AirLabs connaît
-  le numéro ; le message l'indique (numéro inconnu, ou horaire non fourni
-  par la formule gratuite). Le trajet, les heures habituelles, les jours
-  de vol et les retards ne viennent qu'avec une formule payante, que le
+  tête). Ce que permet la **formule gratuite** d'AirLabs (1 000 requêtes
+  par mois) : le vol portant ce numéro **s'il est en cours, tout juste
+  posé ou prévu dans les prochaines heures**, et sinon la **base des vols
+  réguliers** — trajet, heure habituelle et jours de vol, l'horaire du
+  jour de la mission quand il change selon le jour ; un avertissement
+  s'affiche si le vol ne vole pas d'habitude ce jour-là. Cette base ne
+  couvre pas tous les vols (certaines compagnies ou lignes manquent) : le
+  message le dit, et le vol se saisit alors à la main. Le statut, l'heure
+  révisée et les retards ne viennent qu'avec une formule payante, que le
   code utilise d'office si la clé y donne droit. Sur la fiche, **✈ Vérifier** montre le vol tel
   qu'AirLabs le connaît, sans rien enregistrer. Les réponses sont gardées
   quelques minutes par l'instance, pour ménager le quota.

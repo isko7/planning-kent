@@ -6,15 +6,21 @@ Aéroport.
 
 Service : AirLabs (airlabs.co, API v9), appelé côté serveur seulement pour
 que la clé n'apparaisse jamais dans le navigateur — comme TomTom
-(routing.py). Ce que donne la formule gratuite, d'après la documentation
-d'AirLabs :
+(routing.py). Ce que donne la formule gratuite (constaté sur des réponses
+réelles, décembre 2026) :
 
-- /flight : le vol le plus proche portant ce numéro (en cours, prévu ou
-  atterri), ses aéroports et ses heures prévues, locales. Le statut, l'heure
-  révisée et le retard ne sont fournis qu'aux formules payantes ;
-- /routes : les vols réguliers entre deux aéroports. En formule gratuite,
-  leurs numéros seulement ; heures et jours de vol en formule payante ;
+- /flight : le vol portant ce numéro s'il est en cours, tout juste posé ou
+  prévu dans les prochaines heures (rien sinon), ses aéroports et ses heures
+  prévues, locales. Le statut, l'heure révisée et le retard ne sont fournis
+  qu'aux formules payantes ;
+- /routes : la base des vols réguliers (par aéroports, ou par compagnie et
+  numéro) avec trajet, heures habituelles et jours de vol — une ligne par
+  horaire quand il change selon le jour. 50 lignes au plus par appel. Elle
+  ne couvre pas tous les vols (certaines compagnies, certaines lignes) ;
 - /suggest : un nom de ville ou d'aéroport -> les aéroports (codes IATA).
+
+Quota de la formule gratuite : 1 000 appels par mois ; les noms d'aéroports
+et les réponses sont gardés en mémoire pour l'épargner.
 
 Une réponse arrive toujours en HTTP 200 : les données sous « response », ou
 une erreur sous « error » ({"code", "message"}).
@@ -176,7 +182,14 @@ def _airport(iata):
         rows = [r for group in ("airports", "airports_by_cities") for r in (data.get(group) or [])
                 if isinstance(r, dict) and r.get("iata_code") == iata]
         if rows:
-            found = {"city": rows[0].get("city") or "", "name": rows[0].get("name") or ""}
+            # La ville n'est pas sur la ligne de l'aéroport : son code y est
+            # (city_code), son nom dans les rubriques des villes de la même
+            # réponse (« RAK » -> « Marrakech »).
+            city_code = rows[0].get("city_code")
+            city = rows[0].get("city") or next(
+                (c.get("name") for group in ("cities_by_airports", "cities") for c in (data.get(group) or [])
+                 if isinstance(c, dict) and city_code and c.get("city_code") == city_code and c.get("name")), "")
+            found = {"city": city or "", "name": rows[0].get("name") or ""}
     except FlightLookupError:
         pass
     if not found["city"] and not found["name"]:
@@ -320,29 +333,37 @@ def _regular_note(days, day):
     return "Horaire habituel du vol" + (f" ({_days_text(days)})" if days else "") + "."
 
 
+def _flies_on(row, day):
+    """Faux si la ligne de la base des routes donne des jours de vol et que
+    le jour de la mission n'en est pas."""
+    days = row.get("days") or []
+    return not days or WEEKDAYS[day.weekday()] in days
+
+
 def _regular_flight(query, flight, day):
-    """Horaire habituel du vol d'après la base des routes (heures et jours
-    de vol : formule payante). None si elle ne les donne pas."""
+    """Horaire habituel du vol trouvé, d'après la base des routes : la ligne
+    du même trajet, celle du jour de la mission quand l'horaire change selon
+    le jour. None si la base n'en a pas."""
     try:
         rows = _call("routes", **_routes_query(query)) or []
     except FlightLookupError:
         return None
-    for row in rows if isinstance(rows, list) else []:
-        if not isinstance(row, dict) or not (row.get("dep_time") and row.get("arr_time")):
-            continue
-        if row.get("dep_iata") != flight["departure"]["airport"] or row.get("arr_iata") != flight["arrival"]["airport"]:
-            continue
-        regular = _flight({**row, "airline_name": flight["airline"]})
-        return regular, _regular_note(regular["days"], day)
-    return None
+    same = [r for r in (rows if isinstance(rows, list) else [])
+            if isinstance(r, dict) and r.get("dep_time") and r.get("arr_time")
+            and r.get("dep_iata") == flight["departure"]["airport"]
+            and r.get("arr_iata") == flight["arrival"]["airport"]]
+    if not same:
+        return None
+    row = next((r for r in same if _flies_on(r, day)), same[0])
+    regular = _flight({**row, "airline_name": flight["airline"]})
+    return regular, _regular_note(regular["days"], day)
 
 
 def _lookup_regular(query, code, day, direction):
     """Vol qu'AirLabs ne voit ni en cours, ni tout juste posé, ni prévu dans
-    les prochaines heures : ce qu'en dit la base des vols réguliers. Avec
-    une formule payante, le trajet, l'horaire habituel et les jours de vol ;
-    avec la gratuite, au mieux le trajet. Lève FlightLookupError avec la
-    raison quand elle n'en dit rien d'utile."""
+    les prochaines heures : ce qu'en dit la base des vols réguliers (le
+    trajet, l'horaire habituel et les jours de vol). Lève FlightLookupError
+    avec la raison quand elle n'en dit rien d'utile."""
     number = _spaced(code)
     try:
         rows = _call("routes", **_routes_query(query)) or []
@@ -357,19 +378,16 @@ def _lookup_regular(query, code, day, direction):
     rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
     if not rows:
         raise FlightLookupError(
-            f"AirLabs ne connaît pas le vol {number} : vérifiez le numéro. Pour un vol en partage de code, "
-            "essayez le numéro de la compagnie qui l'opère.", 404)
+            f"AirLabs ne connaît pas le vol {number} : numéro erroné, ou vol absent de sa base (elle ne "
+            "couvre pas toutes les compagnies). Saisissez l'heure et la ville à la main.", 404)
     legs = [r for r in rows if r.get("dep_iata") and r.get("arr_iata")]
     if not legs:
-        # Formule gratuite : la base des routes ne donne que les numéros.
         raise FlightLookupError(
-            f"AirLabs connaît le vol {number}, mais n'en voit aucun en cours, tout juste posé ou prévu dans "
-            "les prochaines heures, et sa formule gratuite ne donne pas l'horaire des autres jours : "
-            "saisissez l'heure et la ville à la main.", 404)
+            f"AirLabs connaît le vol {number}, mais sans son trajet ni son horaire : saisissez l'heure et "
+            "la ville à la main.", 404)
 
     # Le tronçon qui touche Paris du côté voulu ; parmi eux, celui qui a un
     # horaire et vole le jour de la mission.
-    weekday = WEEKDAYS[day.weekday()]
 
     def touches_paris(r):
         if direction == FLIGHT_ARRIVAL:
@@ -379,17 +397,14 @@ def _lookup_regular(query, code, day, direction):
         return r["arr_iata"] in PARIS_AIRPORTS or r["dep_iata"] in PARIS_AIRPORTS
 
     def rank(r):
-        days = r.get("days") or []
-        return (not touches_paris(r), not (r.get("dep_time") and r.get("arr_time")),
-                bool(days) and weekday not in days)
+        return (not touches_paris(r), not (r.get("dep_time") and r.get("arr_time")), not _flies_on(r, day))
 
     flight = _flight(min(legs, key=rank))
     side = _paris_side(flight, direction)
     if flight[side]["time"]:
         flight["note"] = _regular_note(flight["days"], day)
     else:
-        flight["note"] = ("Trajet tiré de la base des vols réguliers : sa formule gratuite ne donne pas "
-                          "l'heure, à saisir à la main.")
+        flight["note"] = "Trajet tiré de la base des vols réguliers, sans l'heure : à saisir à la main."
     return {"number": number, "date": day.isoformat(), "flights": [flight],
             "suggestion": {"index": 0, "side": side}, "note": ""}
 
@@ -427,15 +442,15 @@ def search_flights(city_text, time_text, date_text, direction="", airports=None)
     weekday = WEEKDAYS[day.weekday()]
     note = ""
     if any(r.get("dep_time") and r.get("arr_time") for r in rows):
-        # Formule payante : heures et jours de vol fournis par la base.
+        # Cas courant, formule gratuite comprise : la base donne les heures et
+        # les jours de vol.
         flights = [_flight(r) for r in rows if r.get("dep_time") and r.get("arr_time")]
         flights = [f for f in flights if not f["days"] or weekday in f["days"]]
         for f in flights:
             f["note"] = "Horaire habituel" + (f" ({_days_text(f['days'])})" if f["days"] else "") + "."
     else:
-        # Formule gratuite : les numéros seulement ; leurs heures se cherchent
-        # vol par vol (le plus proche de chacun), dans la limite de quelques
-        # appels.
+        # Base sans heures : elles se cherchent vol par vol (le plus proche de
+        # chacun), dans la limite de quelques appels.
         codes = []
         for r in rows:
             pair = ("flight_iata", r["flight_iata"]) if r.get("flight_iata") else ("flight_icao", r["flight_icao"])
