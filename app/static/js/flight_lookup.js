@@ -227,7 +227,10 @@
         time.dispatchEvent(new Event("input", { bubbles: true }));
         time.dispatchEvent(new Event("change", { bubbles: true }));
       }
-      if (theirs && (theirs.city || theirs.name)) city.value = theirs.city || theirs.name;
+      // Provenance / destination : le nom de la ville seul (« Marrakech »),
+      // jamais celui de l'aéroport ; sans ville connue, le champ est laissé
+      // tel quel.
+      if (theirs && theirs.city) city.value = theirs.city;
       if (route) route.value = f.route || "";
     }
 

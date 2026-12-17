@@ -182,11 +182,13 @@ def _split_local(text):
 
 
 def _airport(iata):
-    """Nom de la ville d'un aéroport, en français si AirLabs la connaît, à
-    défaut le nom de l'aéroport : {"city", "name"}. Gardé un jour."""
+    """Ville (en français si AirLabs la connaît) et nom d'un aéroport :
+    {"city", "name"}. La ville est toujours un nom de ville (« Marrakech »),
+    jamais celui de l'aéroport : vide si AirLabs ne la donne pas. Gardé un
+    jour."""
     if not iata:
         return {"city": "", "name": ""}
-    found = {"city": "", "name": ""}
+    city, name, city_code = "", "", ""
     try:
         data = _call("suggest", ttl=AIRPORT_CACHE_SECONDS, q=iata, lang="fr") or {}
         rows = [r for group in ("airports", "airports_by_cities") for r in (data.get(group) or [])
@@ -195,21 +197,35 @@ def _airport(iata):
             # La ville n'est pas sur la ligne de l'aéroport : son code y est
             # (city_code), son nom dans les rubriques des villes de la même
             # réponse (« RAK » -> « Marrakech »).
-            city_code = rows[0].get("city_code")
+            name, city_code = rows[0].get("name") or "", rows[0].get("city_code") or ""
             city = rows[0].get("city") or next(
                 (c.get("name") for group in ("cities_by_airports", "cities") for c in (data.get(group) or [])
                  if isinstance(c, dict) and city_code and c.get("city_code") == city_code and c.get("name")), "")
-            found = {"city": city or "", "name": rows[0].get("name") or ""}
     except FlightLookupError:
         pass
-    if not found["city"] and not found["name"]:
+    if not name and not city_code:
         try:
             rows = _call("airports", ttl=AIRPORT_CACHE_SECONDS, iata_code=iata) or []
-            row = rows[0] if isinstance(rows, list) and rows else {}
-            found = {"city": row.get("city") or "", "name": row.get("name") or ""}
+            row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else {}
+            name, city_code = row.get("name") or "", row.get("city_code") or ""
+            city = row.get("city") or ""
         except FlightLookupError:
             pass
-    return found
+    if not city and city_code:
+        city = _city_name(city_code)
+    return {"city": city or "", "name": name or ""}
+
+
+def _city_name(city_code):
+    """Nom d'une ville d'après son code IATA (base des villes d'AirLabs), en
+    français s'il y est. '' sinon. Gardé un jour."""
+    try:
+        rows = _call("cities", ttl=AIRPORT_CACHE_SECONDS, city_code=city_code) or []
+    except FlightLookupError:
+        return ""
+    row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else {}
+    names = row.get("names") if isinstance(row.get("names"), dict) else {}
+    return names.get("fr") or row.get("name") or ""
 
 
 def _side(row, prefix):
