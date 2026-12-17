@@ -71,6 +71,8 @@
       const head = el("div", "flight-result__head");
       head.append(el("strong", null, f.number || data.number || ""));
       [f.airline, f.status].filter(Boolean).forEach((part) => head.append(" · " + part));
+      // La source du vol (AirLabs, AeroDataBox), en discret.
+      if (f.source) head.append(el("span", "flight-result__source", " · " + f.source));
       row.append(head);
       row.append(el("div", "flight-result__route", sideText(f.departure) + "  →  " + sideText(f.arrival)));
       const changed = [["departure", "Départ"], ["arrival", "Arrivée"]]
@@ -225,7 +227,10 @@
         time.dispatchEvent(new Event("input", { bubbles: true }));
         time.dispatchEvent(new Event("change", { bubbles: true }));
       }
-      if (theirs && (theirs.city || theirs.name)) city.value = theirs.city || theirs.name;
+      // Provenance / destination : le nom de la ville seul (« Marrakech »),
+      // jamais celui de l'aéroport ; sans ville connue, le champ est laissé
+      // tel quel.
+      if (theirs && theirs.city) city.value = theirs.city;
       if (route) route.value = f.route || "";
     }
 
