@@ -58,6 +58,67 @@
           </select>
         </div>
       </div>
+      {# Vol des voyageurs : sens (décollage / atterrissage), numéro, heure et
+         ville de provenance ou de destination. Imprimé sur l'OM au-dessus des
+         remarques, avec le lien de suivi du vol sur le site de Paris Aéroport.
+         Le sens suit la lettre A/R du nom de mission (A = décollage, R =
+         atterrissage) tant qu'il n'a pas été choisi à la main. Les deux
+         recherches passent par le serveur (flight_lookup.js, routes
+         missions.vol*), qui garde la clé de l'API. #}
+      {% set flight_dir = mission.flight_direction or flight_direction_from_name(mission.mission_name) %}
+      <fieldset class="flight-block" id="flight-block"
+                data-lookup-url="{{ url_for('missions.flight_lookup') }}"
+                data-search-url="{{ url_for('missions.flight_search') }}">
+        <legend>Vol des voyageurs</legend>
+        <div class="flight-block__head">
+          <div class="flight-switch" role="radiogroup" aria-label="Sens du vol">
+            <label class="flight-switch__opt" title="Décollage : les voyageurs prennent l'avion (dépose à l'aéroport)">
+              <input type="radio" name="flight_direction" value="departure" {{ 'checked' if flight_dir == 'departure' }}>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M2.5 19h19v2h-19zm19.57-9.36c-.21-.8-1.04-1.28-1.84-1.06L14.92 10l-6.9-6.43-1.93.51 4.14 7.17-4.97 1.33-1.97-1.54-1.45.39 1.82 3.16.77 1.33 1.6-.43 5.31-1.42 4.35-1.16L21 11.49c.81-.23 1.28-1.05 1.07-1.85z"/></svg>
+              <span>Décollage</span>
+            </label>
+            <label class="flight-switch__opt" title="Atterrissage : les voyageurs arrivent en avion (prise en charge à l'aéroport)">
+              <input type="radio" name="flight_direction" value="arrival" {{ 'checked' if flight_dir == 'arrival' }}>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M2.5 19h19v2h-19zm7.18-5.73 4.35 1.16 5.31 1.42c.8.21 1.62-.26 1.84-1.06.21-.8-.26-1.62-1.06-1.84l-5.31-1.42-2.76-9.02L10.12 2v8.28L5.15 8.95l-.93-2.32-1.45-.39v5.17l1.6.43 5.31 1.43z"/></svg>
+              <span>Atterrissage</span>
+            </label>
+          </div>
+          <span class="hint" id="flight-direction-hint"></span>
+        </div>
+        <div class="flight-block__grid">
+          <div class="field">
+            <label for="flight-number">Numéro de vol</label>
+            <div class="flight-field">
+              <input type="text" name="flight_number" id="flight-number" value="{{ mission.flight_number or '' }}"
+                     placeholder="ex. AF 1234" autocomplete="off" spellcheck="false">
+              <button type="button" class="btn btn--secondary btn--sm" id="flight-lookup"
+                      title="Retrouver l'heure et la ville de ce vol, à la date de la mission">✈ Rechercher</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="flight-time" data-label-arrival="Heure d'atterrissage" data-label-departure="Heure de décollage"
+                   data-label-none="Heure du vol">Heure du vol</label>
+            <input type="text" name="flight_time" id="flight-time" value="{{ mission.flight_time or '' }}"
+                   placeholder="14:30" data-time autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="flight-city" data-label-arrival="Provenance" data-label-departure="Destination"
+                   data-label-none="Provenance / destination">Provenance / destination</label>
+            <div class="flight-field">
+              <input type="text" name="flight_city" id="flight-city" value="{{ mission.flight_city or '' }}"
+                     data-placeholder-arrival="Ville de provenance" data-placeholder-departure="Ville de destination"
+                     placeholder="Ville" autocomplete="off">
+              <button type="button" class="btn btn--secondary btn--sm" id="flight-search"
+                      title="Retrouver le numéro du vol d'après la ville et l'heure">🔎 Trouver le vol</button>
+            </div>
+          </div>
+        </div>
+        {# Aéroports du vol (« ORIGINE-DESTINATION »), repris de la recherche ;
+           vidé dès que le numéro change à la main. #}
+        <input type="hidden" name="flight_route" id="flight-route" value="{{ mission.flight_route or '' }}">
+        <div class="flight-result" id="flight-lookup-result" aria-live="polite"></div>
+        <div class="hint">Numéro de vol → heure et ville ; ou ville et heure → numéro de vol, à la date de la mission.</div>
+      </fieldset>
       <div class="field">
         <label>Remarques (affichées sur l'OM)</label>
         <textarea name="remarks">{{ mission.remarks or '' }}</textarea>
@@ -498,6 +559,9 @@
      routing.build_maps_url, qui les calcule au rendu de la fiche). #}
   <script src="{{ url_for('static', filename='js/maps_links.js') }}"></script>
   <script src="{{ url_for('static', filename='js/mission_form.js') }}"></script>
+  {# Après mission_form.js : il reprend sa détection des aéroports
+     (isAirportStop) pour savoir s'il faut l'heure d'arrivée ou de départ. #}
+  <script src="{{ url_for('static', filename='js/flight_lookup.js') }}"></script>
   <script src="{{ url_for('static', filename='js/leg_places.js') }}"></script>
   <script src="{{ url_for('static', filename='js/stops_ocr.js') }}"></script>
 {% endblock %}

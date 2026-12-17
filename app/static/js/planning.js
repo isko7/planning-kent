@@ -67,6 +67,20 @@
     });
   }
 
+  // Les deux lignes ajoutées à chaque mission : le vol (« 🛬 AF 1234 -
+  // 14h30 », l'icône du sens) et la prise en charge / dépose (« PEC 13h00 -
+  // Dépose 18h30 »), chacune seulement si la mission la renseigne.
+  function extraLines(ev, className) {
+    return (ev.flight ? '<span class="' + className + '">' + escapeHtml((ev.flight_icon || "✈") + " " + ev.flight) + "</span>" : "")
+      + (ev.pickup_dropoff ? '<span class="' + className + '">' + escapeHtml(ev.pickup_dropoff) + "</span>" : "");
+  }
+
+  // Infobulle d'un bloc : tout ce qu'il dit, même quand sa hauteur le coupe.
+  function tooltip(ev) {
+    return [ev.title, ev.driver_label, ev.vehicle, ev.flight_text, ev.pickup_dropoff]
+      .filter(Boolean).join(" — ");
+  }
+
   // Œil d'aperçu du PDF, posé sur chaque bloc : pdf_viewer.js l'intercepte
   // (délégation sur le document) et l'ouvre dans le panneau flottant.
   function eyeLink(ev) {
@@ -105,7 +119,7 @@
         a.className = "planning-event"
           + (ev.continues_next_day ? " planning-event--continues" : "")
           + (ev.continued_from_previous_day ? " planning-event--continued" : "");
-        a.title = ev.title + " — " + ev.driver_label + (ev.vehicle ? " — " + ev.vehicle : "");
+        a.title = tooltip(ev);
         var top = (ev._start / 60) * HOUR_HEIGHT;
         var height = Math.max(18, ((ev._end - ev._start) / 60) * HOUR_HEIGHT);
         var widthPct = 100 / ev._cols;
@@ -123,6 +137,7 @@
           '<span class="planning-event__title">' + escapeHtml(ev.title) + "</span>" +
           '<span class="planning-event__meta">' + escapeHtml(ev.driver_label) + "</span>" +
           (ev.vehicle ? '<span class="planning-event__vehicle">' + escapeHtml(ev.vehicle) + "</span>" : "") +
+          extraLines(ev, "planning-event__line") +
           "</a>" + eyeLink(ev);
         col.appendChild(a);
       });
@@ -136,7 +151,7 @@
       var a = document.createElement("div");
       a.className = "planning-allday-chip";
       a.style.background = ev.color;
-      a.title = ev.title + " — " + ev.driver_label;
+      a.title = tooltip(ev);
       a.innerHTML = '<a class="planning-event__open" href="' + escapeHtml(ev.url) + '">'
         + escapeHtml(ev.title) + "</a>" + eyeLink(ev);
       slot.appendChild(a);

@@ -15,7 +15,18 @@
     <div class="mission-hero__main">
       <div class="ref">{{ mission.reference }}</div>
       <h1>{{ mission.mission_name or (mission.driver.last_name ~ ' ' ~ mission.driver.first_name) }}</h1>
-      {% if mission.mission_name %}<div class="mission-hero__driver">{{ mission.driver.last_name }} {{ mission.driver.first_name }}</div>{% endif %}
+      {# Le bouton suit le nom du chauffeur (le titre, faute de nom de
+         mission) : il ouvre la fenêtre « Changer de chauffeur », en bas de
+         page. #}
+      {% if mission.mission_name or is_admin %}
+      <div class="mission-hero__driver">
+        {%- if mission.mission_name %}<span>{{ mission.driver.last_name }} {{ mission.driver.first_name }}</span>{% endif %}
+        {% if is_admin %}
+        <button type="button" class="btn btn--ghost btn--sm" data-dialog-open="driver-dialog"
+                title="Confier la mission à un autre chauffeur">⇄ Changer de chauffeur</button>
+        {% endif %}
+      </div>
+      {% endif %}
       {% if mission.status != 'envoyé' %}<span class="badge badge--{{ mission.status }}">{{ mission.status }}</span>{% endif %}
       {% if mission.sent_randstad_at or mission.sent_driver_at %}
       <div class="flag-row">
@@ -131,9 +142,48 @@
         </div>
       </div>
       {% endif %}
+      {# Véhicules des trajets (souvent un, parfois plusieurs : changement en
+         route), avec le bouton de la fenêtre « Changer de véhicule ». #}
+      <div class="item">
+        <div class="label">{{ 'Véhicules' if mission_vehicles | length > 1 else 'Véhicule' }}</div>
+        <div class="value price-value">
+          <span>{{ mission_vehicles | map(attribute='plate') | join(' + ') or '—' }}</span>
+          {% if is_admin and mission_vehicles %}
+          <button type="button" class="btn btn--ghost btn--sm" data-dialog-open="vehicles-dialog"
+                  title="Remplacer un véhicule sur les trajets de la mission">⇄ Changer</button>
+          {% endif %}
+        </div>
+      </div>
+      {# Vol : la phrase de l'OM, le lien de suivi sur le site de Paris
+         Aéroport (pour tous, chauffeur compris) et, pour un administrateur,
+         la vérification du vol tel qu'il est annoncé. #}
+      {% if flight %}
+      <div class="item item--wide">
+        <div class="label">Vol</div>
+        <div class="value price-value">
+          <span>{{ flight.icon }} {{ flight.text }}</span>
+          {% if flight.url %}
+          <a href="{{ flight.url }}" target="_blank" rel="noopener" class="btn btn--ghost btn--sm"
+             title="Suivre ce vol sur le site de Paris Aéroport">Suivi Paris Aéroport ↗</a>
+          {% endif %}
+          {% if is_admin and mission.flight_number %}
+          {# Statut du vol tel qu'annoncé (retard…) : rien n'est enregistré. #}
+          <button type="button" class="btn btn--ghost btn--sm" data-flight-check
+                  data-url="{{ url_for('missions.flight_lookup') }}" data-result="flight-check-result"
+                  data-number="{{ mission.flight_number }}" data-date="{{ mission.mission_date or '' }}"
+                  data-direction="{{ flight.direction }}"
+                  title="Voir le vol tel qu'il est annoncé (statut, retard)">✈ Vérifier</button>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
     </div>
+    {% if is_admin and mission.flight_number %}
+    <div class="flight-result flight-result--card" id="flight-check-result" aria-live="polite" hidden></div>
+    {% endif %}
     {% if mission.remarks %}
-      <div class="field" style="margin-top:6px;"><label>Remarques</label><div>{{ mission.remarks }}</div></div>
+      {# Téléphones, emails et liens des remarques : cliquables, comme sur le PDF. #}
+      <div class="field" style="margin-top:6px;"><label>Remarques</label><div>{{ mission.remarks | linkify }}</div></div>
     {% endif %}
   </div>
 
@@ -314,7 +364,14 @@
   </form>
   {% endif %}
 
-  {% if is_admin %}{{ return_dialog() }}{% endif %}
+  {% if is_admin %}
+  {{ return_dialog() }}
+  {% from "missions/_quick_edit_dialogs.html" import quick_edit_dialogs %}
+  {{ quick_edit_dialogs(mission, mission_vehicles, quick_edit, embed) }}
+  {% if mission.flight_number %}
+  <script src="{{ url_for('static', filename='js/flight_lookup.js') }}"></script>
+  {% endif %}
+  {% endif %}
 
   {% if is_admin %}
   {# Estimation de durée de la colonne Trajet. L'API Google Maps n'est pas

@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 from flask import (
@@ -15,6 +16,7 @@ from app.pdf_service import (
 )
 from app.email_service import (send_mission_email, send_bulk_email,
                                send_followup_email, EmailError)
+from app.flights import FlightLookupError, lookup_flight, paris_aeroport_flight_url, search_flights
 from app.places import (find_place, mission_points, mission_points_for_page,
                         parse_coordinates, place_key, places_for_page, stop_parts)
 from app.routing import (estimate_route, format_duration, add_minutes,
@@ -23,11 +25,12 @@ from app.routing import (estimate_route, format_duration, add_minutes,
                          RoutingError)
 from app.routes.settings import get_address_search_provider
 from app.utils import (
-    DEFAULT_PARTNER_EMAIL_BODY, DEFAULT_PARTNER_EMAIL_SUBJECT, LEG_ARROW, _fold,
+    DEFAULT_PARTNER_EMAIL_BODY, DEFAULT_PARTNER_EMAIL_SUBJECT, FLIGHT_DIRECTION_ICONS,
+    FLIGHT_DIRECTIONS, LEG_ARROW, _fold, flight_summary,
     balance_passenger_counts, day_label, fmt_date_full, fmt_date_long, fmt_date_short,
     fmt_hours_minutes, fmt_time, is_depot, is_valid_time, legs_distance_summary,
-    legs_time_summary, normalize_time, now_paris, parse_iso_date, service_time_range,
-    shuttle_number, split_address_city, split_emails,
+    legs_time_summary, normalize_flight_number, normalize_time, now_paris, parse_iso_date,
+    service_time_range, shuttle_number, split_address_city, split_emails,
 )
 
 bp = Blueprint("missions", __name__, url_prefix="/missions")
@@ -172,6 +175,17 @@ def _mission_form_to_data(form):
         # du formulaire (mission_form.js:initPriceVisibility), pour que le
         # réglage soit le même qu'au bouton de la fiche.
         "price_hidden": form.get("price_hidden") == "1",
+        # Vol : numéro en majuscules, heure ramenée à HH:MM comme celles des
+        # trajets (le champ est libre : « 14h30 » est accepté), sens de
+        # l'interrupteur décollage / atterrissage, ville de provenance ou de
+        # destination.
+        "flight_number": normalize_flight_number(form.get("flight_number")) or None,
+        "flight_time": normalize_time(form.get("flight_time", "").strip()) or None,
+        "flight_direction": form.get("flight_direction") if form.get("flight_direction") in FLIGHT_DIRECTIONS else None,
+        "flight_city": " ".join(form.get("flight_city", "").split()) or None,
+        # Aéroports du vol trouvé par la recherche (champ caché, « CDG-XXX ») :
+        # ils adressent le lien de suivi sur le site de Paris Aéroport.
+        "flight_route": _flight_route(form.get("flight_route")),
         "status": form.get("status") or "brouillon",
         "om_template_id": int(form["om_template_id"]) if form.get("om_template_id") else None,
         "bc_template_id": int(form["bc_template_id"]) if form.get("bc_template_id") else None,
@@ -378,7 +392,8 @@ def _blank_mission(stops=None):
         "status": "brouillon", "motif": "Transport Occasionnel",
         "driver_id": None, "client_id": None, "om_template_id": None, "bc_template_id": None,
         "mission_date": "", "mission_name": "", "emission_date": now_paris().date().isoformat(),
-        "shuttle_label": "", "price": "", "remarks": "",
+        "shuttle_label": "", "price": "", "remarks": "", "flight_number": "", "flight_time": "",
+        "flight_direction": None, "flight_city": "", "flight_route": "",
         "bc_client_name": "", "bc_client_address": "", "bc_client_postal_code": "",
         "bc_client_city": "", "bc_client_phone": "",
         "legs": [], "stops": stops or [],
@@ -451,7 +466,7 @@ def _quote_stops(rows):
 
     - les détours (points de passage glissés sur la carte) et le dépôt ne
       sont pas des arrêts : ils sont laissés de côté ;
-    - une adresse lue sur le plan Simplon garde ce que le plan disait d'elle
+    - une adresse lue sur le plan de ramassage garde ce que le plan disait d'elle
       — sens, date, heure, voyageurs —, et sa ville et son adresse telles
       que lues tant que la ligne n'a pas été retouchée ;
     - sinon l'adresse se répartit entre Ville et Adresse comme celles du
@@ -572,10 +587,10 @@ def _billing_summary(mission):
     """Récapitulatif à copier-coller pour la facturation (affiché sur la
     fiche mission, jamais dans le PDF) :
 
-        NAVETTE 3 - Aller - 24/08/2026 03h30
+        NAVETTE 3 - Aller - JJ/MM/AAAA 03h30
 
-        Prise en charge : Illiers-Combray, 1 rue A - 2 pax
-        Dépose : Fleury-les-Aubrais, PK Simplon - 6 pax
+        Prise en charge : Ville A, 1 rue de l'Exemple - 2 pax
+        Dépose : Ville B, Parking - 6 pax
 
     Le sens est déduit des arrêts : une dépose unique = aller (on ramasse
     puis on dépose tout le monde au même endroit), une prise en charge
@@ -631,6 +646,8 @@ def detail_mission(mission_id):
     # missions.estimer-duree n'est pas dans auth.DRIVER_ENDPOINTS) — le
     # chauffeur, lui, reçoit l'itinéraire par email.
     itinerary_url = None
+    vehicles = _mission_vehicles(mission)
+    quick_edit = {}
     if is_admin():
         # Arrêts posés sur la carte : leur point remplace le libellé.
         points = mission_points(mission["stops"], mission["legs"])
@@ -638,7 +655,12 @@ def detail_mission(mission_id):
             leg["route_from"], leg["route_to"] = leg_places(leg) or (None, None)
             leg["maps_url"] = build_leg_maps_url(leg, points)
         itinerary_url = build_mission_itinerary_url(mission["legs"], points)
+        # Fenêtres « Changer de chauffeur » / « Changer de véhicule ».
+        quick_edit = {"drivers": _driver_choices(mission),
+                      "vehicles": _vehicle_choices(vehicles)}
     return render_template("missions/detail.html", mission=mission, emails=emails,
+                            mission_vehicles=vehicles, quick_edit=quick_edit,
+                            flight=_flight_display(mission),
                             positions=ATTACHMENT_POSITIONS,
                             billing_summary=_billing_summary(mission),
                             legs_summary=legs_time_summary(mission["legs"]),
@@ -650,6 +672,166 @@ def detail_mission(mission_id):
                             places=places_for_page() if is_admin() else [],
                             stop_points=mission_points_for_page(mission["stops"], mission["legs"]) if is_admin() else [],
                             linked_missions=linked, embed=embed)
+
+
+def _mission_vehicles(mission):
+    """Véhicules qui roulent sur les trajets d'une mission, dans l'ordre de
+    leur première apparition : plaque, nom, nombre de trajets et plage
+    horaire. Une mission peut en compter plusieurs (changement de véhicule
+    en route) : chacun a sa ligne dans la fenêtre « Changer de véhicule ».
+    Pauses et relais n'ont pas de véhicule."""
+    found = {}
+    for leg in mission.get("legs") or []:
+        vehicle_id = leg.get("vehicle_id")
+        if not vehicle_id or leg.get("is_relay"):
+            continue
+        entry = found.setdefault(vehicle_id, {
+            "id": vehicle_id, "plate": leg.get("vehicle_plate") or "?",
+            "name": leg.get("vehicle_name") or "", "legs": 0, "start": None, "end": None,
+        })
+        entry["legs"] += 1
+        start, end = normalize_time(leg.get("start_time")), normalize_time(leg.get("end_time"))
+        if entry["start"] is None and is_valid_time(start):
+            entry["start"] = start
+        if is_valid_time(end):
+            entry["end"] = end
+    return list(found.values())
+
+
+def _driver_choices(mission):
+    """Chauffeurs proposés par la fenêtre « Changer de chauffeur » : les
+    mêmes que le formulaire (fiches actives), plus le chauffeur actuel s'il
+    ne l'est plus — la liste doit pouvoir le montrer sélectionné."""
+    drivers = repo.list_drivers(include_inactive=False)
+    if mission.get("driver") and all(d["id"] != mission["driver_id"] for d in drivers):
+        drivers.append(mission["driver"])
+    return drivers
+
+
+def _vehicle_choices(mission_vehicles):
+    """Véhicules proposés pour en remplacer un : les véhicules actifs, plus
+    ceux de la mission qui ne le sont plus (pour qu'ils restent affichés)."""
+    vehicles = repo.list_vehicles(include_inactive=False)
+    known = {v["id"] for v in vehicles}
+    for v in mission_vehicles:
+        if v["id"] not in known:
+            vehicles.append({"id": v["id"], "plate": v["plate"], "name": v["name"]})
+    return vehicles
+
+
+def _flight_display(mission):
+    """Le vol tel que la fiche l'affiche : icône du sens, phrase de l'OM
+    (« Vol AF 1234 : Atterrissage à 14h30 en provenance de … »), lien de
+    suivi sur le site de Paris Aéroport, et de quoi le vérifier (sens,
+    aéroport). None sans numéro ni heure."""
+    if not mission.get("flight_number") and not mission.get("flight_time"):
+        return None
+    direction = repo.mission_flight_direction(mission)
+    airport = repo.mission_airport(mission, direction)
+    return {
+        "direction": direction or "",
+        "airport": airport or "",
+        "icon": FLIGHT_DIRECTION_ICONS.get(direction, "✈"),
+        "text": flight_summary(mission.get("flight_number"), mission.get("flight_time"),
+                               direction, mission.get("flight_city")),
+        "url": paris_aeroport_flight_url(mission.get("flight_number"), mission.get("mission_date"),
+                                         direction=direction, route=mission.get("flight_route"),
+                                         airport=airport),
+    }
+
+
+def _flight_route(value):
+    """« cdg-xxx » -> « CDG-XXX » ; None si ce ne sont pas deux codes IATA."""
+    route = (value or "").strip().upper()
+    return route if re.fullmatch(r"[A-Z0-9]{3}-[A-Z0-9]{3}", route) else None
+
+
+@bp.route("/<int:mission_id>/chauffeur", methods=["POST"])
+def change_driver(mission_id):
+    """Fenêtre « Changer de chauffeur » de la fiche : la mission passe à un
+    autre chauffeur, sans repasser par le formulaire. L'ordre de mission
+    déjà envoyé ne vaut plus (voir repo.set_mission_driver)."""
+    mission = repo.get_mission(mission_id)
+    if not mission:
+        abort(404)
+    retour = redirect(_detail_url(mission_id))
+    driver_id = request.form.get("driver_id", type=int)
+    driver = repo.get_driver(driver_id) if driver_id else None
+    # Mêmes chauffeurs que la liste de la fenêtre : une fiche active, ou
+    # celui qui a déjà la mission.
+    if not driver or not (driver.get("active") or driver_id == mission["driver_id"]):
+        flash("Choisissez un chauffeur dans la liste.", "error")
+        return retour
+    if repo.set_mission_driver(mission_id, driver_id) is None:
+        flash("Chauffeur inchangé.", "success")
+        return retour
+    old = mission["driver"]
+    message = (f"Mission confiée à {driver['last_name']} {driver['first_name']} "
+               f"(à la place de {old['last_name']} {old['first_name']}).")
+    if mission.get("sent_driver_at") or mission.get("sent_randstad_at"):
+        message += " L'ordre de mission déjà envoyé ne vaut plus : pensez à le renvoyer."
+    flash(message, "success")
+    return retour
+
+
+@bp.route("/<int:mission_id>/vehicules", methods=["POST"])
+def change_vehicles(mission_id):
+    """Fenêtre « Changer de véhicule » de la fiche : une ligne par véhicule
+    de la mission (vehicle_from[] / vehicle_to[]), chacun remplacé sur tous
+    les trajets où il roule."""
+    mission = repo.get_mission(mission_id)
+    if not mission:
+        abort(404)
+    current = {v["id"] for v in _mission_vehicles(mission)}
+    plates = {v["id"]: v["plate"] for v in repo.list_vehicles()}
+    replacements = {}
+    for old, new in zip(request.form.getlist("vehicle_from[]"), request.form.getlist("vehicle_to[]")):
+        if old.isdigit() and new.isdigit() and int(old) in current and int(new) in plates:
+            if int(old) != int(new):
+                replacements[int(old)] = int(new)
+    changed = repo.replace_mission_vehicles(mission_id, replacements) if replacements else 0
+    if not changed:
+        flash("Aucun véhicule changé.", "success")
+        return redirect(_detail_url(mission_id))
+    details = ", ".join(f"{plates.get(old, '?')} → {plates.get(new, '?')}"
+                        for old, new in replacements.items())
+    message = f"Véhicule changé ({details}) sur {changed} trajet{'s' if changed > 1 else ''}."
+    if mission.get("sent_driver_at"):
+        message += " L'ordre de mission était déjà parti chez le chauffeur : pensez à le renvoyer."
+    flash(message, "success")
+    return redirect(_detail_url(mission_id))
+
+
+@bp.route("/vol")
+def flight_lookup():
+    """Numéro de vol -> heure et ville (« ✈ Rechercher » du formulaire,
+    « ✈ Vérifier » de la fiche), en JSON : le vol trouvé à la date de la
+    mission, et ce qu'il faut en reprendre selon le sens — l'heure
+    d'atterrissage et la ville de provenance, ou l'heure de décollage et la
+    ville de destination. La clé de l'API reste côté serveur."""
+    try:
+        result = lookup_flight(request.args.get("number"), request.args.get("date"),
+                               direction=request.args.get("direction") or "")
+    except FlightLookupError as e:
+        return jsonify({"ok": False, "error": str(e)}), e.status
+    return jsonify({"ok": True, **result})
+
+
+@bp.route("/vol/par-ville")
+def flight_search():
+    """Ville et heure -> numéro de vol (« 🔎 Trouver le vol » du formulaire),
+    en JSON : les vols entre cette ville et l'aéroport de la mission
+    (`airport`, à défaut Roissy et Orly), à la date de la mission, les plus
+    proches de l'heure donnée en tête."""
+    airports = [a for a in (request.args.get("airport") or "").upper().split(",") if a.strip()]
+    try:
+        result = search_flights(request.args.get("city"), request.args.get("time"),
+                                request.args.get("date"),
+                                direction=request.args.get("direction") or "",
+                                airports=airports or None)
+    except FlightLookupError as e:
+        return jsonify({"ok": False, "error": str(e)}), e.status
+    return jsonify({"ok": True, **result})
 
 
 def _detail_url(mission_id, anchor=""):
@@ -667,8 +849,8 @@ def _parse_ids(values):
 
 
 def _name_codes(name):
-    """Codes en tête d'un nom de mission, en majuscules : « 26MONTENEG A »
-    -> {'26MONTENEG'}. Un nom combiné « 26POUILLES A + 26MONTENEG R »
+    """Codes en tête d'un nom de mission, en majuscules : « 26ALPHA A »
+    -> {'26ALPHA'}. Un nom combiné « 26BETA A + 26ALPHA R »
     compte ses deux parties."""
     return {part.split()[0].upper() for part in (name or "").split("+") if part.split()}
 

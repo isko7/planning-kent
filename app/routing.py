@@ -149,10 +149,11 @@ def geocode(query, points=None):
 
 # --------------------- adresse saisie à la main (écran Plan de Ramassage)
 # La BAN répond toujours quelque chose, même quand elle n'a pas compris, et
-# son classement peut surprendre : « Bonneval » lui vaut une rue de La
-# Teste-de-Buch (Gironde) avant la commune de Bonneval (28), et « 3 rue des
-# Fontaines, Luce » une rue de Lucy (76). Sur une tournée, un arrêt géocodé
-# à 400 km fausse tout l'ordre de passage — d'où les garde-fous ci-dessous.
+# son classement peut surprendre : un nom de commune seul peut lui valoir
+# une rue du même nom à l'autre bout du pays avant la commune elle-même, et
+# une commune écrite sans ses accents une commune au nom voisin. Sur une
+# tournée, un arrêt géocodé à 400 km fausse tout l'ordre de passage — d'où
+# les garde-fous ci-dessous.
 MINOR_WORDS = {"de", "du", "des", "la", "le", "les", "l", "d", "et", "a", "au", "aux"}
 ABBREVIATIONS = {"st": "saint", "ste": "sainte", "sts": "saints", "stes": "saintes"}
 
@@ -169,8 +170,8 @@ def _name_key(text):
 
 def _requested_city(address):
     """Commune visée par une adresse saisie : ce qui suit la dernière virgule
-    (« 3 rue des Fontaines, Lucé »), ou ce qui suit le code postal
-    (« Place des Épars 28000 Chartres »). Vide si l'adresse n'en nomme
+    (« 3 rue de l'Exemple, Exempleville »), ou ce qui suit le code postal
+    (« 1 place de l'Exemple 00000 Exempleville »). Vide si l'adresse n'en nomme
     aucune — il n'y a alors rien à vérifier."""
     if "," in address:
         return address.rsplit(",", 1)[1].strip()
@@ -179,7 +180,7 @@ def _requested_city(address):
 
 
 def geocode_address(query):
-    """Adresse en ordre naturel (« 12 rue X, Chartres ») -> (lat, lon).
+    """Adresse en ordre naturel (« 12 rue X, Exempleville ») -> (lat, lon).
 
     Les adresses de l'écran Plan de Ramassage viennent de l'autocomplétion
     BAN), donc déjà dans le bon ordre : leur appliquer le ré-ordonnancement

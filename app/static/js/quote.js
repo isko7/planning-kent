@@ -23,7 +23,7 @@
 //
 // Les adresses acceptent les adresses prédéfinies (écran Adresses), que
 // Google reçoit traduites comme partout ailleurs (places.js), et se lisent
-// aussi sur un plan de ramassage Simplon (KentStopsReader, stops_ocr.js) —
+// aussi sur un plan de ramassage (KentStopsReader, stops_ocr.js) —
 // chaque ligne lue garde ce que le plan disait de l'arrêt (sens, heure,
 // voyageurs), pour l'ordre de mission.
 //

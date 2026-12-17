@@ -10,7 +10,7 @@ parking, un quai de gare), l'adresse sinon.
 
 Dans un arrêt de Billet Collectif, l'adresse choisie se répartit entre les
 colonnes Ville et Adresse (stop_parts) : un nom « Ville - Lieu » se coupe à
-son « - » (« Paris - Gare de Lyon » : Paris, Gare de Lyon), un autre nom va
+son « - » (« Exempleville - Gare » : Exempleville, Gare), un autre nom va
 tel quel en Adresse, avec la commune de son adresse en Ville. Les trajets
 générés depuis les arrêts écrivent ensuite « Ville, Adresse »
 (mission_form.js).

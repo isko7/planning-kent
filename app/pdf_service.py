@@ -14,6 +14,7 @@ Remplacer le moteur HTML -> PDF (WeasyPrint, Playwright/Chromium...) ne
 touche que render_html_to_pdf().
 """
 import base64
+import html
 import json
 import os
 import subprocess
@@ -32,7 +33,9 @@ from app.config import (
     COMPANY, OM_LEGAL_REF, BC_LEGAL_REF, BASE_DIR,
     PDF_ENGINE, WKHTMLTOPDF_BIN, PDF_RENDER_URL, PDF_RENDER_SECRET,
 )
-from app.utils import fmt_time, fmt_date_short, fmt_date_long, day_label, shuttle_number, is_depot
+from app.flights import paris_aeroport_flight_url
+from app.utils import (WEB_LINK_STYLE, day_label, flight_label, flight_summary, fmt_date_long,
+                       fmt_date_short, fmt_time, is_depot, linkify, shuttle_number)
 
 LOGO_PATH = BASE_DIR / "app" / "static" / "img" / "logo.png"
 _logo_b64_cache = None
@@ -230,7 +233,7 @@ def build_om_context(mission):
         legs.append(leg_ctx)
     return {
         "logo_base64": get_logo_base64(),
-        "company": COMPANY,
+        "company": _linked_company(),
         "om_legal_ref": OM_LEGAL_REF,
         "mission_name": mission.get("mission_name") or "",
         "shuttle_number": shuttle_number(mission.get("shuttle_label")),
@@ -238,8 +241,53 @@ def build_om_context(mission):
         "mission_day_label": day_label(mission["mission_date"]),
         "mission_date_label": fmt_date_long(mission["mission_date"]),
         "legs": legs,
-        "remarks": mission.get("remarks") or "",
+        # Remarques : texte échappé, téléphones / emails / adresses web
+        # cliquables (les gabarits l'insèrent tel quel).
+        "remarks": linkify(mission.get("remarks") or ""),
+        **_flight_context(mission),
     }
+
+
+def _flight_context(mission):
+    """Vol des voyageurs, au-dessus des remarques de l'OM : « Vol AF 1234 :
+    Atterrissage à 14h30 en provenance de Ville » (`flight_html`, numéro et
+    heure en gras) et le lien de suivi du vol sur le site de Paris Aéroport
+    (`flight_url`). Le détail reste disponible champ par champ pour un
+    gabarit personnalisé."""
+    number, time = mission.get("flight_number") or "", mission.get("flight_time") or ""
+    direction = repo.mission_flight_direction(mission)
+    city = mission.get("flight_city") or ""
+    return {
+        "flight_number": number,
+        "flight_time": fmt_time(time),
+        "flight_direction": direction or "",
+        "flight_city": city,
+        "flight_label": flight_label(number, time),
+        "flight_html": flight_summary(number, time, direction, city, as_html=True),
+        "flight_url": paris_aeroport_flight_url(
+            number, mission.get("mission_date"), direction=direction,
+            route=mission.get("flight_route"), airport=repo.mission_airport(mission, direction)),
+    }
+
+
+def _linked_company():
+    """Coordonnées de l'entreprise pour les PDF, téléphone cliquable."""
+    return dict(COMPANY, phone=linkify(COMPANY.get("phone") or ""))
+
+
+def _om_context(template_html, mission):
+    """Contexte de l'OM pour ce gabarit-là. Les gabarits vivent en base : un
+    gabarit enregistré avant les champs de vol — gabarit standard pas encore
+    rafraîchi (écran Templates), copie personnalisée — n'en dit rien, et le
+    vol disparaîtrait du PDF. Il est alors écrit en tête des remarques, qui
+    figurent dans tous les gabarits."""
+    context = build_om_context(mission)
+    if context["flight_html"] and "flight_" not in template_html:
+        line = context["flight_html"]
+        if context["flight_url"]:
+            line += f' — <a href="{html.escape(context["flight_url"])}" style="{WEB_LINK_STYLE}">suivi du vol</a>'
+        context["remarks"] = f"{line}\n{context['remarks']}" if context["remarks"] else line
+    return context
 
 
 def _bc_client(mission):
@@ -260,7 +308,11 @@ def _bc_client(mission):
         "phone": (mission.get("bc_client_phone")
                   or client.get("phone") or client.get("email") or ""),
     }
-    return fields if any(fields.values()) else None
+    if not any(fields.values()):
+        return None
+    # Téléphone / email cliquables sur le PDF.
+    fields["phone"] = linkify(fields["phone"])
+    return fields
 
 
 def build_bc_context(mission):
@@ -277,7 +329,7 @@ def build_bc_context(mission):
         })
     return {
         "logo_base64": get_logo_base64(),
-        "company": COMPANY,
+        "company": _linked_company(),
         "bc_legal_ref": BC_LEGAL_REF,
         "motif": mission.get("motif") or "Transport Occasionnel",
         "driver_name": f"{driver['last_name']} {driver['first_name']}",
@@ -360,7 +412,8 @@ def generate_mission_pdf(mission_id: int):
     if not om_template or not bc_template:
         raise PdfGenerationError("Aucun template actif pour l'OM ou le BC (voir Réglages > Templates)")
 
-    om_pdf = render_template_string(om_template["definition_html"], build_om_context(mission))
+    om_pdf = render_template_string(om_template["definition_html"],
+                                    _om_context(om_template["definition_html"], mission))
     bc_pdf = render_template_string(bc_template["definition_html"], build_bc_context(mission))
 
     writer = PdfWriter()

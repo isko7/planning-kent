@@ -214,3 +214,12 @@ TOMTOM_API_KEY = env("TOMTOM_API_KEY", "")
 # NEXT_PUBLIC_GOOGLE_MAPS_API_KEY comme alias, pour reprendre une clé déjà
 # nommée ainsi ailleurs.
 GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY") or env("NEXT_PUBLIC_GOOGLE_MAPS_API_KEY", "")
+
+# --- Recherche de vol ----------------------------------------------------
+# AirLabs (airlabs.co, clé gratuite à la création du compte) : numéro de vol
+# -> heure et ville, ville et heure -> numéro de vol. Appelé côté serveur
+# seulement (app/flights.py), comme TomTom : la clé ne part jamais dans le
+# navigateur. Sans clé, les boutons de recherche expliquent comment
+# l'activer et le reste de l'application fonctionne normalement.
+AIRLABS_API_KEY = env("AIRLABS_API_KEY", "")
+AIRLABS_API_URL = (env("AIRLABS_API_URL") or "https://airlabs.co/api/v9").rstrip("/")

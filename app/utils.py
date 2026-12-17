@@ -1,6 +1,9 @@
 """Petits utilitaires de formatage (dates/heures en français)."""
+import html
 import re
 import unicodedata
+
+from markupsafe import Markup
 from datetime import date, datetime, timedelta
 
 # Libellé du dépôt utilisé dans les trajets. Ce n'est pas une adresse :
@@ -12,7 +15,7 @@ DEPOT_LABEL = "Dépôt KENT"
 # modifiable dans sa fiche Partenaire ; ces valeurs ne servent que de point
 # de depart (nouvelle base, ou champ laisse vide). Trois marqueurs sont
 # remplaces au moment de l'envoi (voir missions.py:_bulk_email_defaults) :
-#   {noms}     les chauffeurs concernes : « DUPONT Jean + MARTIN Paul »
+#   {noms}     les chauffeurs concernes : « NOM Prénom + NOM Prénom »
 #   {missions} le recapitulatif date / horaires, groupe par chauffeur
 #   {societe}  le nom de l'entreprise (COMPANY du .env)
 PARTNER_EMAIL_FIELDS = ["{noms}", "{missions}", "{societe}"]
@@ -285,9 +288,9 @@ def is_depot(text):
 # Une adresse d'une seule ligne (celle du Plan de Ramassage, ou une
 # suggestion d'autocomplétion) vers les deux colonnes d'un arrêt de Billet
 # Collectif. Les fournisseurs n'écrivent pas pareil :
-#   BAN     « 12 Rue du Grand Faubourg 28000 Chartres »
-#   Google  « 12 Rue du Grand Faubourg, 28000 Chartres, France »
-#   saisie  « 12 rue du Grand Faubourg, Chartres »
+#   BAN     « 12 Rue de l'Exemple 00000 Exempleville »
+#   Google  « 12 Rue de l'Exemple, 00000 Exempleville, France »
+#   saisie  « 12 rue de l'Exemple, Exempleville »
 # Mots par lesquels commence un complément de lieu, pas une commune. Sans
 # eux, « 12 rue des Fleurs, Bâtiment B » ferait de « Bâtiment B » une ville :
 # mieux vaut une colonne Ville vide, que l'on complète à la main, qu'une
@@ -304,8 +307,8 @@ _LEADING_POSTCODE = re.compile(r"^\d{5}\s+")
 
 
 def split_address_city(text):
-    """« 12 Rue du Grand Faubourg 28000 Chartres » -> ('12 Rue du Grand
-    Faubourg', 'Chartres'). Le code postal n'a pas de colonne sur un arrêt :
+    """« 12 Rue de l'Exemple 00000 Exempleville » -> ('12 Rue de
+    l'Exemple', 'Exempleville'). Le code postal n'a pas de colonne sur un arrêt :
     il sert de repère puis disparaît.
 
     Sans code postal, c'est la dernière virgule qui sépare — mais seulement
@@ -574,6 +577,170 @@ def balance_passenger_counts(stops):
     return stops.index(aggregated)
 
 
+def normalize_flight_number(value):
+    """Numéro de vol tel qu'on l'enregistre : espaces superflus retirés, en
+    majuscules (« af  1234 » -> « AF 1234 »). Le reste est laissé tel quel
+    — un vol peut s'écrire « AF1234 » comme « AF 1234 », et le champ reste
+    libre (deux vols : « AF1234 / TO3456 »). '' si rien n'est saisi."""
+    return " ".join((value or "").split()).upper()
+
+
+FLIGHT_ARRIVAL = "arrival"       # atterrissage : prise en charge à l'aéroport
+FLIGHT_DEPARTURE = "departure"   # décollage : dépose à l'aéroport
+FLIGHT_DIRECTIONS = (FLIGHT_DEPARTURE, FLIGHT_ARRIVAL)
+# Libellé du sens, et ce qui précède la ville : « Atterrissage … en
+# provenance de », « Décollage … à destination de ».
+FLIGHT_DIRECTION_WORDS = {
+    FLIGHT_ARRIVAL: ("Atterrissage", "en provenance de"),
+    FLIGHT_DEPARTURE: ("Décollage", "à destination de"),
+}
+FLIGHT_DIRECTION_ICONS = {FLIGHT_ARRIVAL: "🛬", FLIGHT_DEPARTURE: "🛫"}
+
+# Même lecture de la lettre de sens que repo._swap_direction_suffix : un A ou
+# un R isolé en toute fin de nom.
+_DIRECTION_LETTER = re.compile(r"(?:^|\s)([AaRr])$")
+
+
+def flight_direction_from_name(name):
+    """Sens du vol d'après la lettre de fin du nom de mission : « A »
+    (aller) = décollage, « R » (retour) = atterrissage. None sans lettre."""
+    m = _DIRECTION_LETTER.search((name or "").strip())
+    if not m:
+        return None
+    return FLIGHT_DEPARTURE if m.group(1).upper() == "A" else FLIGHT_ARRIVAL
+
+
+def opposite_flight_direction(direction):
+    if direction == FLIGHT_ARRIVAL:
+        return FLIGHT_DEPARTURE
+    if direction == FLIGHT_DEPARTURE:
+        return FLIGHT_ARRIVAL
+    return None
+
+
+def _of_city(preposition, city):
+    """« en provenance de » + ville, élidé devant une voyelle : « en
+    provenance d'Exempleville », « à destination de Ville B »."""
+    if preposition.endswith(" de") and _fold(city[:1]) in "aeiouy":
+        return f"{preposition[:-3]} d'{city}"
+    return f"{preposition} {city}"
+
+
+def flight_summary(number, time, direction, city, as_html=False):
+    """« Vol AF 1234 : Atterrissage à 14h30 en provenance de Ville » — la
+    phrase du vol. Texte brut (planning, flux iCalendar), ou HTML pour l'OM
+    (`as_html` : échappé, numéro et heure en gras). Ce qui manque est
+    simplement omis ; '' sans numéro ni heure."""
+    number, time, city = (number or "").strip(), fmt_time(time or ""), (city or "").strip()
+    if not number and not time:
+        return ""
+    if as_html:
+        bold = lambda value: f"<strong>{html.escape(value)}</strong>"  # noqa: E731
+        plain = html.escape
+    else:
+        bold = plain = lambda value: value  # noqa: E731
+    text = "Vol" + (f" {bold(number)}" if number else "")
+    words = FLIGHT_DIRECTION_WORDS.get(direction)
+    if words:
+        text += f" : {words[0]}" + (f" à {bold(time)}" if time else "")
+        if city:
+            text += " " + plain(_of_city(words[1], city))
+    elif time:
+        text += f" à {bold(time)}"
+    return text
+
+
+# ------------------------------------------------------ liens cliquables
+# Téléphones, emails et adresses web d'un texte (remarques, coordonnées) :
+# cliquables dans les PDF. Téléphone français (« 06 12 34 56 78 »,
+# « 06.12.34.56.78 », « +33 6 12 34 56 78 ») ou international (« +1 … ») ;
+# jamais un morceau d'une suite de chiffres plus longue (SIRET, référence).
+_LINKS = re.compile(
+    r"(?P<url>\bhttps?://[^\s<>\"']+|\bwww\.[^\s<>\"']+)"
+    r"|(?P<email>\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+)"
+    r"|(?P<phone>(?<![\w+])(?:\+33[\s.]?(?:\(0\)[\s.]?)?[1-9]|0[1-9])(?:[\s.-]?\d{2}){4}(?!\d))"
+    r"|(?P<intl>(?<![\w+])\+\d{1,3}(?:[\s.-]?\d{1,4}){2,5}(?!\d))"
+)
+# Lien discret (couleur du texte) pour les coordonnées, souligné pour une
+# adresse web : on voit qu'elle s'ouvre.
+CONTACT_LINK_STYLE = "color:inherit;text-decoration:none"
+WEB_LINK_STYLE = "color:#1d63d8;text-decoration:underline"
+
+
+def _tel_href(text):
+    digits = re.sub(r"[^\d+]", "", text.replace("(0)", ""))
+    if digits.startswith("0"):
+        digits = "+33" + digits[1:]
+    return "tel:" + digits
+
+
+def linkify(text, styled=True):
+    """Texte -> HTML : échappé, avec ses téléphones (tel:), emails (mailto:)
+    et adresses web (https://) en liens. Sert au rendu des PDF, où les
+    gabarits insèrent ces champs tels quels (`styled` : style en ligne, la
+    seule mise en forme qui tienne quel que soit le gabarit), et aux pages de
+    l'application (filtre « linkify », sans style : celui des liens de la
+    page)."""
+    text = text or ""
+    out, last = [], 0
+    for m in _LINKS.finditer(text):
+        found, kind = m.group(0), m.lastgroup
+        tail = ""
+        if kind == "url":
+            # La ponctuation qui suit une adresse n'en fait pas partie.
+            stripped = found.rstrip(".,;:!?)»")
+            tail, found = found[len(stripped):], stripped
+            href, style = (found if found.lower().startswith("http") else "https://" + found), WEB_LINK_STYLE
+        elif kind == "email":
+            href, style = "mailto:" + found, CONTACT_LINK_STYLE
+        else:
+            if kind == "intl" and len(re.sub(r"\D", "", found)) < 8:
+                continue
+            href, style = _tel_href(found), CONTACT_LINK_STYLE
+        out.append(html.escape(text[last:m.start()]))
+        attrs = f' style="{style}"' if styled else ""
+        out.append(f'<a href="{html.escape(href)}"{attrs}>{html.escape(found)}</a>{html.escape(tail)}')
+        last = m.end()
+    out.append(html.escape(text[last:]))
+    return "".join(out)
+
+
+def flight_label(number, time):
+    """« AF 1234 - 14h30 » (numéro de vol - heure du vol) pour le planning et
+    l'OM ; l'un des deux seul s'il manque l'autre, '' sans aucun."""
+    return " - ".join(part for part in ((number or "").strip(), fmt_time(time or "")) if part)
+
+
+def pickup_dropoff_times(stops):
+    """Heure de prise en charge et heure de dépose d'une mission, d'après les
+    arrêts du Billet Collectif (dans leur ordre) : la première prise en
+    charge horodatée et la dernière dépose horodatée — tout le monde est
+    à bord de la première à la seconde. (None, None) sans arrêt horodaté ;
+    l'une des deux peut manquer (que des déposes, par exemple)."""
+    pickup = dropoff = None
+    for stop in stops or []:
+        time = normalize_time((stop.get("stop_time") or "").strip())
+        if not is_valid_time(time):
+            continue
+        if stop.get("stop_type") == "prise_en_charge":
+            pickup = pickup or time
+        elif stop.get("stop_type") == "depose":
+            dropoff = time
+    return pickup, dropoff
+
+
+def pickup_dropoff_label(pickup, dropoff):
+    """« PEC 13h00 - Dépose 18h30 » pour le planning (PEC : prise en charge,
+    pour tenir dans un bloc étroit). L'une des deux seule si l'autre
+    manque, '' sans aucune."""
+    parts = []
+    if pickup:
+        parts.append(f"PEC {fmt_time(pickup)}")
+    if dropoff:
+        parts.append(f"Dépose {fmt_time(dropoff)}")
+    return " - ".join(parts)
+
+
 def shuttle_number(value):
     """Le champ « Numéro de navette » ne contient que le numéro ('3'), mais
     on tolère une saisie du type 'Navette 3' pour ne pas afficher
@@ -596,3 +763,6 @@ def register_jinja_filters(app):
     app.jinja_env.filters["fmt_hours_minutes"] = fmt_hours_minutes
     app.jinja_env.filters["fmt_km"] = fmt_km
     app.jinja_env.filters["shuttle_number"] = shuttle_number
+    app.jinja_env.filters["linkify"] = lambda text: Markup(linkify(text, styled=False))
+    app.jinja_env.globals["flight_direction_from_name"] = flight_direction_from_name
+    app.jinja_env.globals["flight_direction_icons"] = FLIGHT_DIRECTION_ICONS

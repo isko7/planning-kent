@@ -12,7 +12,9 @@ from app import repo
 from app.auth import current_user, is_admin
 from app.config import CALENDAR_FEED_TOKEN
 from app.ical_service import build_ics, local_to_utc
-from app.utils import driver_color, fmt_hours_minutes, legs_time_summary, service_time_range
+from app.utils import (FLIGHT_DIRECTION_ICONS, driver_color, flight_direction_from_name, flight_label,
+                       flight_summary, fmt_hours_minutes, legs_time_summary, now_paris,
+                       pickup_dropoff_label, pickup_dropoff_times, service_time_range)
 
 bp = Blueprint("planning", __name__, url_prefix="/planning")
 
@@ -36,6 +38,10 @@ def _build_event(mission, drivers_by_id):
 
     driver = drivers_by_id.get(mission["driver_id"])
     driver_name = f"{mission['driver_last_name']} {mission['driver_first_name']}"
+    pickup, dropoff = pickup_dropoff_times(mission.get("stops"))
+    # Sens du vol : enregistré, à défaut la lettre A/R du nom (les arrêts
+    # chargés ici n'ont que leur type et leur heure).
+    direction = mission.get("flight_direction") or flight_direction_from_name(mission.get("mission_name"))
     event = {
         "mission_id": mission["id"],
         "reference": mission["reference"],
@@ -48,6 +54,16 @@ def _build_event(mission, drivers_by_id):
         "driver_label": driver_name + (" *" if mission["status"] == "brouillon" else ""),
         "color": driver_color(driver or {"id": mission["driver_id"]}),
         "vehicle": " + ".join(vehicles),
+        # Deux lignes de plus sur chaque mission : « AF 1234 - 14h30 »
+        # (numéro et heure du vol) et « PEC 13h00 - Dépose 18h30 » (première
+        # prise en charge et dernière dépose du Billet Collectif). Vides si la
+        # mission n'en dit rien.
+        "flight": flight_label(mission.get("flight_number"), mission.get("flight_time")),
+        "flight_icon": FLIGHT_DIRECTION_ICONS.get(direction, "✈"),
+        # La phrase entière (sens, ville) : infobulle et flux iCalendar.
+        "flight_text": flight_summary(mission.get("flight_number"), mission.get("flight_time"),
+                                      direction, mission.get("flight_city")),
+        "pickup_dropoff": pickup_dropoff_label(pickup, dropoff),
         "status": mission["status"],
         "date": mission["mission_date"],
         "url": url_for("missions.detail_mission", mission_id=mission["id"]),
@@ -118,8 +134,10 @@ def _split_across_days(event):
     return [first, second]
 
 
-@bp.route("/")
-def calendar_view():
+def _week_context():
+    """La semaine demandée (?date=, ?driver_id=) et ses missions, découpées
+    en un segment par jour d'affichage : commun au Planning et au Planning
+    v2, qui ne diffèrent que par la présentation."""
     raw_date = request.args.get("date")
     try:
         ref_date = date.fromisoformat(raw_date) if raw_date else date.today()
@@ -152,10 +170,28 @@ def calendar_view():
             if segment["date"] in week_dates:
                 events.append(segment)
 
+    return {
+        "events": events,
+        "week_days": week_days,
+        "monday": monday.isoformat(),
+        "week_number": monday.isocalendar()[1],
+        "prev_date": (monday - timedelta(days=7)).isoformat(),
+        "next_date": (monday + timedelta(days=7)).isoformat(),
+        "today_date": date.today().isoformat(),
+        "drivers": drivers,
+        "own_only": own_only,
+        "filters": {"driver_id": driver_id},
+    }
+
+
+@bp.route("/")
+def calendar_view():
+    context = _week_context()
+
     # Vue agenda (mobile, rendue côté serveur — pas de JS requis) : mêmes
     # événements, groupés par jour et triés (toute la journée en tête).
-    events_by_day = {d.isoformat(): [] for d in week_days}
-    for ev in events:
+    events_by_day = {d.isoformat(): [] for d in context["week_days"]}
+    for ev in context["events"]:
         events_by_day[ev["date"]].append(ev)
     for day_events in events_by_day.values():
         day_events.sort(key=lambda e: (0, 0) if e["all_day"] else (1, e["span_start_min"]))
@@ -167,20 +203,92 @@ def calendar_view():
 
     return render_template(
         "planning/calendar.html",
-        events=events,
         events_by_day=events_by_day,
-        week_days=week_days,
-        monday=monday.isoformat(),
-        week_number=monday.isocalendar()[1],
-        prev_date=(monday - timedelta(days=7)).isoformat(),
-        next_date=(monday + timedelta(days=7)).isoformat(),
-        today_date=date.today().isoformat(),
-        drivers=drivers,
-        own_only=own_only,
-        filters={"driver_id": driver_id},
         feed_enabled=bool(CALENDAR_FEED_TOKEN),
         feed_url=feed_url,
         suggested_token=None if CALENDAR_FEED_TOKEN else secrets.token_urlsafe(24),
+        **context,
+    )
+
+
+# ------------------------------------------------------------ Planning v2
+# Les axes du planning échangés : un jour par ligne, les heures de 00h00 à
+# 24h00 de gauche à droite. Les missions d'un même jour qui se chevauchent
+# ne se partagent plus la largeur d'une colonne (illisible dès trois) : elles
+# s'empilent en sous-lignes, et chacune garde la largeur de sa durée.
+
+# Largeur minimale d'une mission sur la frise, en minutes : une mission
+# courte reste lisible. Le surplus est hachuré (la durée réelle se lit
+# toujours), et compte pour l'empilement — deux étiquettes ne se
+# recouvrent jamais.
+TIMELINE_MIN_MINUTES = 150
+
+
+def _timeline_rows(week_days, events):
+    """Une ligne par jour : ses missions placées sur la frise (colonnes de
+    la grille CSS, une par minute) et réparties en sous-lignes. Les missions
+    sans horaire occupent chacune une sous-ligne entière, en tête. Les
+    autres prennent, dans l'ordre de leur début, la première sous-ligne
+    libre : le nombre de sous-lignes est le plus petit possible (le plus
+    grand nombre de missions à l'affiche au même instant)."""
+    by_day = {d.isoformat(): [] for d in week_days}
+    for ev in events:
+        by_day[ev["date"]].append(ev)
+
+    rows = []
+    for day in week_days:
+        day_events = by_day[day.isoformat()]
+        placed = [dict(ev, lane=lane, col_start=1, col_end=MINUTES_PER_DAY + 1, short=False)
+                  for lane, ev in enumerate(e for e in day_events if e.get("all_day"))]
+        top = len(placed)
+        lane_ends = []
+        timed = sorted((e for e in day_events if not e.get("all_day")),
+                       key=lambda e: (e["span_start_min"], -e["span_end_min"]))
+        for ev in timed:
+            start = ev["span_start_min"]
+            real_end = max(ev["span_end_min"], start)
+            end = min(MINUTES_PER_DAY, max(real_end, start + TIMELINE_MIN_MINUTES))
+            lane = next((i for i, last in enumerate(lane_ends) if last <= start), len(lane_ends))
+            if lane == len(lane_ends):
+                lane_ends.append(end)
+            else:
+                lane_ends[lane] = end
+            placed.append(dict(
+                ev, lane=top + lane, col_start=start + 1, col_end=end + 1,
+                short=real_end < end,
+                # Part de la largeur affichée que la mission dure vraiment.
+                real_pct=round(100 * (real_end - start) / (end - start), 1) if end > start else 100,
+            ))
+        rows.append({
+            "date": day.isoformat(),
+            "lanes": max(1, top + len(lane_ends)),
+            "events": placed,
+            # La suite d'une mission de la veille n'en est pas une de plus.
+            "count": sum(1 for ev in day_events if not ev.get("continued_from_previous_day")),
+        })
+    return rows
+
+
+@bp.route("/v2")
+def calendar_v2():
+    """Planning v2, à l'essai à côté du planning habituel : mêmes missions,
+    mêmes filtres, jours en lignes et heures en colonnes."""
+    context = _week_context()
+    now = now_paris()
+    # Débuts de mission de la semaine : la suite d'une mission de nuit, qui
+    # « commence » à minuit, ne compte pas.
+    timed = [ev["span_start_min"] for ev in context["events"]
+             if not ev.get("all_day") and not ev.get("continued_from_previous_day")]
+    return render_template(
+        "planning/calendar_v2.html",
+        rows=_timeline_rows(context["week_days"], context["events"]),
+        # Écran étroit : la frise défile jusqu'à la première mission de la
+        # semaine plutôt que de s'ouvrir sur la nuit.
+        first_minute=min(timed) if timed else 6 * 60,
+        # Ligne « maintenant », posée sur le jour courant à l'heure de Paris.
+        now_date=now.date().isoformat(),
+        now_pct=round(100 * (now.hour * 60 + now.minute) / MINUTES_PER_DAY, 2),
+        **context,
     )
 
 
@@ -188,6 +296,10 @@ def _ics_description(mission, event):
     parts = [f"Chauffeur : {event['driver_name']}"]
     if event.get("vehicle"):
         parts.append(f"Véhicule : {event['vehicle']}")
+    if event.get("flight_text"):
+        parts.append(event["flight_text"])
+    if event.get("pickup_dropoff"):
+        parts.append(event["pickup_dropoff"].replace("PEC", "Prise en charge", 1))
     if mission.get("client_name"):
         parts.append(f"Client : {mission['client_name']}")
     if mission.get("motif"):

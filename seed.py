@@ -4,7 +4,7 @@ Amorce la base de données :
   - installe les templates OM/BC par défaut (issus de app/templates_data/)
   - s'assure qu'au moins un chauffeur peut se connecter à l'application
   - avec --demo : ajoute un chauffeur, un véhicule, un client et un ordre
-    de mission complet (MARTIN Yannis, 15/09/2026)
+    de mission complet, entièrement fictifs
 
 La connexion MySQL est lue depuis .env / l'environnement (DATABASE_URL ou
 MYSQL_*), exactement comme l'application. Pour amorcer la base de prod

@@ -39,7 +39,7 @@
         <div class="field">
           <label for="quote-name">Nom de la mission</label>
           <input type="text" id="quote-name" maxlength="255" autocomplete="off"
-                 placeholder="ex. Navette Simplon Chartres">
+                 placeholder="ex. Navette aéroport">
         </div>
         <div class="field">
           <label for="quote-date">Date de la mission</label>
@@ -58,7 +58,7 @@
        (attachment_upload.js, qui s'appuie sur ces identifiants), et même
        lecture des arrêts (stops_ocr.js). Rien n'est envoyé au serveur. #}
     <div class="card">
-      <h2>Plan de ramassage <span style="font-weight:400; text-transform:none; letter-spacing:0;">(PDF Simplon, facultatif)</span></h2>
+      <h2>Plan de ramassage <span style="font-weight:400; text-transform:none; letter-spacing:0;">(PDF, facultatif)</span></h2>
       <div id="attach-dropzone" class="dropzone"
            {% if quote and quote.file %}data-preload-url="{{ quote.file.url }}"
            data-preload-name="{{ quote.file.name }}" data-preload-pages="{{ quote.file.pages }}"{% endif %}>

@@ -1,0 +1,457 @@
+"""
+Vols des voyageurs : recherche par numéro (« ✈ Rechercher » du formulaire
+d'ordre de mission, « ✈ Vérifier » de la fiche), par ville et heure
+(« 🔎 Trouver le vol »), et lien de suivi du vol sur le site de Paris
+Aéroport.
+
+Service : AirLabs (airlabs.co, API v9), appelé côté serveur seulement pour
+que la clé n'apparaisse jamais dans le navigateur — comme TomTom
+(routing.py). Ce que donne la formule gratuite, d'après la documentation
+d'AirLabs :
+
+- /flight : le vol le plus proche portant ce numéro (en cours, prévu ou
+  atterri), ses aéroports et ses heures prévues, locales. Le statut, l'heure
+  révisée et le retard ne sont fournis qu'aux formules payantes ;
+- /routes : les vols réguliers entre deux aéroports. En formule gratuite,
+  leurs numéros seulement ; heures et jours de vol en formule payante ;
+- /suggest : un nom de ville ou d'aéroport -> les aéroports (codes IATA).
+
+Une réponse arrive toujours en HTTP 200 : les données sous « response », ou
+une erreur sous « error » ({"code", "message"}).
+
+Aucune dépendance supplémentaire : urllib de la stdlib, comme le reste des
+appels sortants de l'application.
+"""
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from app.config import AIRLABS_API_KEY, AIRLABS_API_URL
+from app.utils import (FLIGHT_ARRIVAL, FLIGHT_DEPARTURE, _of_city, fmt_time, normalize_time,
+                       parse_iso_date)
+
+TIMEOUT_SECONDS = 12
+
+# Une même recherche revient souvent deux fois de suite (formulaire puis
+# fiche, double clic) : la réponse est gardée quelques minutes par
+# l'instance, ce qui ménage le quota du forfait (chaque appel est décompté).
+CACHE_SECONDS = 10 * 60
+AIRPORT_CACHE_SECONDS = 24 * 3600
+_cache = {}
+
+# Aéroports de Paris : le côté du vol qui intéresse la mission. Paris
+# Aéroport (le site du lien de suivi) n'exploite que Roissy et Orly.
+PARIS_AIRPORTS = ("CDG", "ORY", "BVA", "LBG")
+PARIS_AEROPORT_AIRPORTS = ("CDG", "ORY")
+
+# Un numéro de vol : le code de la compagnie (2 caractères IATA, « AF »,
+# « U2 », « 4U », ou 3 lettres OACI, « AFR ») puis 1 à 4 chiffres, et
+# parfois une lettre. Le champ du formulaire est libre (« AF1234 / TO3456 ») :
+# on prend le premier qui s'y trouve.
+_FLIGHT_NUMBER = re.compile(r"\b([A-Z0-9]{2}|[A-Z]{3})\s?(\d{1,4}[A-Z]?)\b")
+
+# « 2026-12-20 13:30 », « 2026-12-20T13:30:00+01:00 » -> date, heure.
+_LOCAL_TIME = re.compile(r"(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})")
+
+STATUS_LABELS = {
+    "scheduled": "Prévu",
+    "active": "En vol",
+    "en-route": "En vol",
+    "landed": "Atterri",
+    "cancelled": "Annulé",
+    "canceled": "Annulé",
+    "diverted": "Dérouté",
+}
+
+WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+WEEKDAY_NAMES = {"mon": "lundi", "tue": "mardi", "wed": "mercredi", "thu": "jeudi",
+                 "fri": "vendredi", "sat": "samedi", "sun": "dimanche"}
+
+# Recherche par ville : écart toléré avec l'heure donnée, et vols au plus
+# dont on cherche les heures un à un quand la formule ne les donne pas.
+SEARCH_WINDOW_MINUTES = 3 * 60
+SEARCH_MAX_LOOKUPS = 6
+
+
+class FlightLookupError(Exception):
+    """Message à afficher tel quel, et code HTTP de la réponse JSON."""
+
+    def __init__(self, message, status=502):
+        super().__init__(message)
+        self.status = status
+
+
+def flight_lookup_enabled():
+    return bool(AIRLABS_API_KEY)
+
+
+def split_flight_number(text):
+    """« af 1234 / to 3456 » -> ('AF', '1234') : le premier numéro du texte,
+    compagnie et numéro. None si rien n'y ressemble."""
+    match = _FLIGHT_NUMBER.search((text or "").upper())
+    return (match.group(1), match.group(2)) if match else None
+
+
+def parse_flight_number(text):
+    """« af 1234 » -> « AF1234 » (sans espace, comme l'attend l'API)."""
+    parts = split_flight_number(text)
+    return parts[0] + parts[1] if parts else None
+
+
+# ------------------------------------------------------------ appels API
+def _call(endpoint, ttl=CACHE_SECONDS, **params):
+    """Données d'un appel AirLabs (dict ou liste), None s'il n'y a rien.
+    Lève FlightLookupError avec un message lisible. La clé n'apparaît dans
+    aucun message."""
+    key = (endpoint, tuple(sorted(params.items())))
+    cached = _cache.get(key)
+    if cached and time.monotonic() - cached[0] < ttl:
+        return cached[1]
+    query = urllib.parse.urlencode({**params, "api_key": AIRLABS_API_KEY})
+    req = urllib.request.Request(f"{AIRLABS_API_URL}/{endpoint}?{query}",
+                                 headers={"Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            raise FlightLookupError("Quota AirLabs atteint pour le moment : réessayez plus tard, "
+                                    "ou saisissez le vol à la main.", 503) from None
+        raise FlightLookupError(f"AirLabs a répondu {e.code}.", 502) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise FlightLookupError("AirLabs injoignable pour le moment : réessayez plus tard.", 502) from None
+    except ValueError:
+        raise FlightLookupError("Réponse d'AirLabs illisible.", 502) from None
+    if not isinstance(data, dict):
+        raise FlightLookupError("Réponse d'AirLabs illisible.", 502)
+    error = data.get("error")
+    if error:
+        code = str((error or {}).get("code") or "") if isinstance(error, dict) else ""
+        message = str((error or {}).get("message") or "") if isinstance(error, dict) else str(error)
+        if "key" in code:
+            raise FlightLookupError("Clé AirLabs refusée : vérifiez AIRLABS_API_KEY.", 502)
+        if "limit" in code:
+            raise FlightLookupError("Quota AirLabs atteint : réessayez plus tard, ou saisissez le vol "
+                                    "à la main.", 503)
+        if "not_found" in code or "no_data" in code:
+            result = None
+        else:
+            raise FlightLookupError(f"AirLabs : {message or code or 'erreur'}.", 502)
+    else:
+        result = data.get("response")
+    _cache[key] = (time.monotonic(), result)
+    return result
+
+
+def _split_local(text):
+    """« 2026-12-20 13:30 » -> ('2026-12-20', '13:30') ; « 13:30 » (horaire
+    régulier) -> (None, '13:30') ; (None, None) sinon."""
+    text = str(text or "")
+    match = _LOCAL_TIME.search(text)
+    if match:
+        return match.group(1), f"{match.group(2)}:{match.group(3)}"
+    only = normalize_time(text.strip()[:5])
+    return (None, only) if re.fullmatch(r"\d{2}:\d{2}", only or "") else (None, None)
+
+
+def _airport(iata):
+    """Nom de la ville d'un aéroport, en français si AirLabs la connaît, à
+    défaut le nom de l'aéroport : {"city", "name"}. Gardé un jour."""
+    if not iata:
+        return {"city": "", "name": ""}
+    found = {"city": "", "name": ""}
+    try:
+        data = _call("suggest", ttl=AIRPORT_CACHE_SECONDS, q=iata, lang="fr") or {}
+        rows = [r for group in ("airports", "airports_by_cities") for r in (data.get(group) or [])
+                if isinstance(r, dict) and r.get("iata_code") == iata]
+        if rows:
+            found = {"city": rows[0].get("city") or "", "name": rows[0].get("name") or ""}
+    except FlightLookupError:
+        pass
+    if not found["city"] and not found["name"]:
+        try:
+            rows = _call("airports", ttl=AIRPORT_CACHE_SECONDS, iata_code=iata) or []
+            row = rows[0] if isinstance(rows, list) and rows else {}
+            found = {"city": row.get("city") or "", "name": row.get("name") or ""}
+        except FlightLookupError:
+            pass
+    return found
+
+
+def _side(row, prefix):
+    """Départ (prefix « dep ») ou arrivée (« arr ») d'un vol AirLabs."""
+    iata = row.get(f"{prefix}_iata") or ""
+    day, scheduled = _split_local(row.get(f"{prefix}_time"))
+    _, revised = _split_local(row.get(f"{prefix}_estimated") or row.get(f"{prefix}_actual"))
+    terminals = row.get(f"{prefix}_terminals")
+    place = _airport(iata)
+    return {
+        "airport": iata,
+        "city": place["city"],
+        "name": place["name"],
+        "date": day,
+        "time": scheduled,
+        "revised": revised if revised and revised != scheduled else None,
+        "terminal": row.get(f"{prefix}_terminal") or (terminals[0] if isinstance(terminals, list) and terminals else ""),
+    }
+
+
+def _flight(row):
+    status = str(row.get("status") or "")
+    departure, arrival = _side(row, "dep"), _side(row, "arr")
+    return {
+        "number": _spaced(row.get("flight_iata") or row.get("flight_icao") or ""),
+        "airline": row.get("airline_name") or "",
+        "status": STATUS_LABELS.get(status, status),
+        "canceled": status in ("cancelled", "canceled"),
+        "departure": departure,
+        "arrival": arrival,
+        "route": f"{departure['airport']}-{arrival['airport']}" if departure["airport"] and arrival["airport"] else "",
+        "days": [d for d in (row.get("days") or []) if d in WEEKDAYS],
+        "note": "",
+    }
+
+
+def _spaced(code):
+    """« AF1234 » -> « AF 1234 », la forme enregistrée."""
+    parts = split_flight_number(code)
+    return f"{parts[0]} {parts[1]}" if parts else code
+
+
+def _paris_side(flight, direction):
+    """Le côté du vol qui intéresse la mission : l'arrivée pour un
+    atterrissage, le départ pour un décollage ; sans sens donné, celui qui
+    touche Paris (l'arrivée par défaut)."""
+    if direction == FLIGHT_DEPARTURE:
+        return "departure"
+    if direction == FLIGHT_ARRIVAL:
+        return "arrival"
+    if flight["departure"]["airport"] in PARIS_AIRPORTS and flight["arrival"]["airport"] not in PARIS_AIRPORTS:
+        return "departure"
+    return "arrival"
+
+
+def _days_text(days):
+    return ", ".join(WEEKDAY_NAMES[d] for d in WEEKDAYS if d in days)
+
+
+def _require(date_text):
+    if not AIRLABS_API_KEY:
+        raise FlightLookupError(
+            "Recherche de vol non configurée : renseignez AIRLABS_API_KEY (clé gratuite sur airlabs.co) "
+            "pour l'activer. Le vol se saisit à la main en attendant.", 503)
+    day = parse_iso_date(date_text)
+    if not day:
+        raise FlightLookupError("Renseignez d'abord la date de la mission : le vol se cherche à cette date.", 400)
+    return day
+
+
+# ------------------------------------------------- numéro -> heure, ville
+def lookup_flight(number_text, date_text, direction=""):
+    """Le vol portant ce numéro, au plus près de la date de la mission, et
+    ce que la mission en reprend : l'heure (d'atterrissage ou de décollage)
+    et la ville d'en face. Renvoie {"number", "date", "flights", "suggestion",
+    "note"}. Lève FlightLookupError (message prêt à afficher, code HTTP)."""
+    day = _require(date_text)
+    parts = split_flight_number(number_text)
+    if not parts:
+        raise FlightLookupError("Numéro de vol illisible : attendu, par exemple, AF 1234.", 400)
+    code = parts[0] + parts[1]
+    query = {"flight_icao": code} if len(parts[0]) == 3 and parts[0].isalpha() else {"flight_iata": code}
+
+    row = _call("flight", **query)
+    if not isinstance(row, dict) or not (row.get("dep_iata") or row.get("arr_iata")):
+        raise FlightLookupError(f"Aucun vol {_spaced(code)} trouvé : vérifiez le numéro.", 404)
+    flight = _flight(row)
+    side = _paris_side(flight, direction)
+    when = flight[side]["date"]
+    date_iso = day.isoformat()
+    note = ""
+    if when and when != date_iso:
+        # Le vol le plus proche n'est pas celui du jour de la mission. Un vol
+        # régulier part à la même heure chaque jour : l'horaire vaut d'ordinaire
+        # pour la mission. La base des routes, si la formule la donne en
+        # entier, dit en plus les jours de vol et l'horaire habituel.
+        note = (f"Horaire du vol le plus proche, celui du {_fr_date(when)} : un vol régulier "
+                "part d'ordinaire à la même heure chaque jour — à vérifier à l'approche du vol.")
+        regular = _regular_flight(query, flight, day)
+        if regular:
+            flight, note = regular
+    flight["note"] = note
+    return {"number": _spaced(code), "date": date_iso, "flights": [flight],
+            "suggestion": {"index": 0, "side": side}, "note": ""}
+
+
+def _fr_date(iso):
+    d = parse_iso_date(iso)
+    return d.strftime("%d/%m") if d else iso
+
+
+def _regular_flight(query, flight, day):
+    """Horaire habituel du vol d'après la base des routes (heures et jours
+    de vol : formule payante). None si elle ne les donne pas."""
+    try:
+        rows = _call("routes", **query) or []
+    except FlightLookupError:
+        return None
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict) or not (row.get("dep_time") and row.get("arr_time")):
+            continue
+        if row.get("dep_iata") != flight["departure"]["airport"] or row.get("arr_iata") != flight["arrival"]["airport"]:
+            continue
+        regular = _flight({**row, "airline_name": flight["airline"]})
+        weekday = WEEKDAYS[day.weekday()]
+        if regular["days"] and weekday not in regular["days"]:
+            note = (f"Attention : ce vol ne vole pas d'habitude le {WEEKDAY_NAMES[weekday]} "
+                    f"(jours : {_days_text(regular['days'])}).")
+        else:
+            note = "Horaire habituel du vol" + (f" ({_days_text(regular['days'])})" if regular["days"] else "") + "."
+        return regular, note
+    return None
+
+
+# ------------------------------------------------ ville, heure -> numéro
+def search_flights(city_text, time_text, date_text, direction="", airports=None):
+    """Les vols entre cette ville et l'aéroport de Paris de la mission
+    (`airports`, à défaut Roissy et Orly), les plus proches de l'heure donnée
+    en tête : l'heure d'atterrissage pour un atterrissage, de décollage pour
+    un décollage. Renvoie {"flights", "note"}."""
+    day = _require(date_text)
+    city = " ".join((city_text or "").split())
+    wanted = _parse_time(time_text)
+    if len(city) < 3:
+        raise FlightLookupError("Saisissez la ville de provenance ou de destination (3 lettres au moins).", 400)
+    if not re.fullmatch(r"\d{2}:\d{2}", wanted or ""):
+        raise FlightLookupError("Saisissez l'heure du vol (ex. 14:30) pour retrouver son numéro.", 400)
+    paris = [a for a in (airports or []) if a in PARIS_AIRPORTS] or ["CDG", "ORY"]
+    remote = _city_airports(city)
+    if not remote:
+        raise FlightLookupError(f"Aucun aéroport trouvé pour « {city} » : essayez le nom de la ville ou le "
+                                "code de l'aéroport.", 404)
+
+    arriving = direction != FLIGHT_DEPARTURE
+    rows = []
+    for here in paris:
+        for there in remote:
+            pair = {"dep_iata": there, "arr_iata": here} if arriving else {"dep_iata": here, "arr_iata": there}
+            found = _call("routes", **pair) or []
+            rows += [r for r in found if isinstance(r, dict) and (r.get("flight_iata") or r.get("flight_icao"))]
+    if not rows:
+        raise FlightLookupError(f"Aucun vol régulier trouvé entre {city} et {'/'.join(paris)}.", 404)
+
+    side = "arrival" if arriving else "departure"
+    weekday = WEEKDAYS[day.weekday()]
+    note = ""
+    if any(r.get("dep_time") and r.get("arr_time") for r in rows):
+        # Formule payante : heures et jours de vol fournis par la base.
+        flights = [_flight(r) for r in rows if r.get("dep_time") and r.get("arr_time")]
+        flights = [f for f in flights if not f["days"] or weekday in f["days"]]
+        for f in flights:
+            f["note"] = "Horaire habituel" + (f" ({_days_text(f['days'])})" if f["days"] else "") + "."
+    else:
+        # Formule gratuite : les numéros seulement ; leurs heures se cherchent
+        # vol par vol (le plus proche de chacun), dans la limite de quelques
+        # appels.
+        codes = []
+        for r in rows:
+            pair = ("flight_iata", r["flight_iata"]) if r.get("flight_iata") else ("flight_icao", r["flight_icao"])
+            if pair not in codes:
+                codes.append(pair)
+        flights = []
+        for key, code in codes[:SEARCH_MAX_LOOKUPS]:
+            row = _call("flight", **{key: code})
+            if isinstance(row, dict) and (row.get("dep_time") or row.get("arr_time")):
+                flights.append(_flight(row))
+        if len(codes) > SEARCH_MAX_LOOKUPS:
+            note = (f"{len(codes)} vols réguliers sur ce trajet : seuls les {SEARCH_MAX_LOOKUPS} premiers sont "
+                    "comparés à l'heure donnée.")
+        for f in flights:
+            if f[side]["date"] and f[side]["date"] != day.isoformat():
+                f["note"] = f"Horaire du vol le plus proche, celui du {_fr_date(f[side]['date'])}."
+
+    def gap(f):
+        t = f[side]["time"]
+        if not t:
+            return 24 * 60
+        diff = abs(_minutes(t) - _minutes(wanted))
+        return min(diff, 24 * 60 - diff)
+
+    flights = sorted((f for f in flights if gap(f) <= SEARCH_WINDOW_MINUTES), key=gap)
+    if not flights:
+        raise FlightLookupError(
+            f"Aucun vol {_of_city('en provenance de' if arriving else 'à destination de', city)} autour de "
+            f"{fmt_time(wanted)} : vérifiez l'heure, ou cherchez par numéro de vol.", 404)
+    return {"flights": flights[:8], "note": note}
+
+
+def _parse_time(text):
+    """« 14:30 », « 14h30 », « 14h », « 14 » -> « 14:30 » / « 14:00 » ; '' sinon."""
+    text = (text or "").strip()
+    value = normalize_time(text)
+    if re.fullmatch(r"\d{2}:\d{2}", value or ""):
+        return value
+    hour = re.fullmatch(r"(\d{1,2})\s*[hH:]?", text)
+    return f"{int(hour.group(1)):02d}:00" if hour and int(hour.group(1)) < 24 else ""
+
+
+def _minutes(hhmm):
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def _city_airports(city):
+    """Codes IATA des aéroports d'une ville (ou de l'aéroport nommé), hors
+    Paris, les plus fréquentés d'abord ; un code IATA saisi tel quel vaut
+    pour lui-même. Trois au plus."""
+    if re.fullmatch(r"[A-Za-z]{3}", city):
+        return [city.upper()]
+    data = _call("suggest", ttl=AIRPORT_CACHE_SECONDS, q=city, lang="fr") or {}
+    rows = [r for group in ("airports_by_cities", "airports") for r in (data.get(group) or [])
+            if isinstance(r, dict) and r.get("iata_code")]
+    rows.sort(key=lambda r: -(r.get("popularity") or 0))
+    codes = []
+    for r in rows:
+        code = r["iata_code"]
+        if code not in codes and code not in PARIS_AIRPORTS:
+            codes.append(code)
+    return codes[:3]
+
+
+# ------------------------------------------------- suivi : Paris Aéroport
+PARIS_AEROPORT_FLIGHTS = "https://www.parisaeroport.fr/fr/passagers/vols"
+
+
+def paris_aeroport_flight_url(number, date=None, direction=None, route=None, airport=None):
+    """Lien de suivi du vol sur le site de Paris Aéroport ('' sans numéro,
+    ou pour un aéroport que Paris Aéroport n'exploite pas, comme Beauvais).
+
+    Avec les deux aéroports du vol (`route`, « ORIGINE-DESTINATION », repris
+    de la recherche) : la fiche du vol, adressée comme le fait le site —
+    « vol-arrivee/cdg?cKey=AAAAMMJJ » + compagnie sur 3 caractères + numéro
+    sur 5, cadré à droite + origine + espace + destination. Sinon : la page
+    de recherche des arrivées ou des départs de l'aéroport de la mission."""
+    parts = split_flight_number(number)
+    if not parts:
+        return ""
+    origin, _, destination = (route or "").upper().partition("-")
+    if direction == FLIGHT_ARRIVAL:
+        paris = destination if destination in PARIS_AIRPORTS else (airport or "")
+    elif direction == FLIGHT_DEPARTURE:
+        paris = origin if origin in PARIS_AIRPORTS else (airport or "")
+    else:
+        paris = next((a for a in (destination, origin, airport or "") if a in PARIS_AIRPORTS), "")
+        direction = FLIGHT_DEPARTURE if paris and paris == origin else FLIGHT_ARRIVAL
+    if paris and paris not in PARIS_AEROPORT_AIRPORTS:
+        return ""
+    slug = (paris or "CDG").lower()
+    day = parse_iso_date(date)
+    arriving = direction != FLIGHT_DEPARTURE
+    if day and origin and destination and len(parts[0]) == 2 and paris:
+        key = day.strftime("%Y%m%d") + parts[0].ljust(3) + parts[1].rjust(5) + origin + " " + destination
+        page = "vol-arrivee" if arriving else "vol-depart"
+        return f"{PARIS_AEROPORT_FLIGHTS}/{page}/{slug}?" + urllib.parse.urlencode({"cKey": key})
+    page = "informations-vols-arrivee" if arriving else "informations-vols-depart"
+    return f"{PARIS_AEROPORT_FLIGHTS}/{page}/{slug}"

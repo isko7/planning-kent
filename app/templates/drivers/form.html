@@ -22,7 +22,7 @@
            de plusieurs. La validation se fait côté serveur (drivers.py). #}
         <input type="text" name="email" value="{{ driver.email or '' }}" required
                autocapitalize="none" spellcheck="false"
-               placeholder="jean.dupont@exemple.fr ; agence@exemple.fr">
+               placeholder="prenom.nom@exemple.fr ; agence@exemple.fr">
         <div class="hint">
           Utilisé pour l'envoi automatique de l'Ordre de Mission. Plusieurs adresses
           possibles, séparées par un point-virgule : chacune recevra l'email.
@@ -139,7 +139,7 @@
             <label>Identifiant</label>
             <input type="text" name="username" id="username" value="{{ driver.username or '' }}"
                    autocomplete="off" autocapitalize="none" spellcheck="false">
-            <div class="hint">Lettres, chiffres, point, tiret ou souligné. Exemple : ikilinc</div>
+            <div class="hint">Lettres, chiffres, point, tiret ou souligné. Exemple : pnom</div>
           </div>
           <div class="field">
             <label>Mot de passe</label>

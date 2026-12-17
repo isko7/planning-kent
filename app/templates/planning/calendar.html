@@ -21,6 +21,9 @@
               id="planning-view-toggle" aria-pressed="false">
         <span data-view-label>📅 Vue calendrier</span>
       </button>
+      {# Planning v2, à l'essai : jours en lignes, heures en colonnes. #}
+      <a class="btn btn--secondary" href="{{ url_for('planning.calendar_v2', date=monday, driver_id=filters.driver_id) }}"
+         title="Essayer le planning avec les jours en lignes et les heures en colonnes">🧪 Planning v2</a>
       {% if is_admin %}
       <details class="share-panel">
         <summary class="btn btn--secondary">🔗 Partager le calendrier</summary>
@@ -84,75 +87,10 @@
     </div>
   </div>
 
-  {% if drivers and not own_only %}
-  <div class="planning-legend">
-    {% for d in drivers if d.active %}
-    <span class="planning-legend__item"><span class="dot" style="background:{{ d | driver_color }};"></span>{{ d.last_name }} {{ d.first_name }}</span>
-    {% endfor %}
-  </div>
-  {% endif %}
+  {% from "planning/_week_nav.html" import legend, week_nav_row, week_nav_bottom %}
+  {{ legend(drivers, own_only) }}
 
-  {# Les deux flèches servent deux fois : en haut, de part et d'autre de la
-     barre de filtres (sur téléphone, côte à côte sous les filtres), et en
-     bas du calendrier — d'où les macros, pour ne pas dupliquer le balisage.
-     `rel` n'est posé que sur le premier exemplaire : un document n'a qu'une
-     page précédente et qu'une page suivante. #}
-  {% macro week_prev(rel='') %}
-    <a class="week-nav week-nav--prev"
-       href="{{ url_for('planning.calendar_view', date=prev_date, driver_id=filters.driver_id) }}"
-       title="Semaine précédente"{% if rel %} rel="{{ rel }}"{% endif %}>
-      <span class="week-nav__arrow" aria-hidden="true">←</span>
-      {# L'espace avant le second mot compte : le CSS empile les deux mots,
-         l'espace tombe alors en fin de ligne et ne se voit pas. #}
-      <span class="week-nav__label">Semaine <span class="week-nav__when">précédente</span></span>
-    </a>
-  {% endmacro %}
-  {% macro week_next(rel='') %}
-    <a class="week-nav week-nav--next"
-       href="{{ url_for('planning.calendar_view', date=next_date, driver_id=filters.driver_id) }}"
-       title="Semaine suivante"{% if rel %} rel="{{ rel }}"{% endif %}>
-      <span class="week-nav__arrow" aria-hidden="true">→</span>
-      <span class="week-nav__label">Semaine <span class="week-nav__when">suivante</span></span>
-    </a>
-  {% endmacro %}
-
-  <div class="week-nav-row">
-    {{ week_prev('prev') }}
-
-  {# Replié par défaut : la semaine affichée se choisit aux flèches, le
-     filtre chauffeur ne sert qu'à l'occasion. Ouvert d'office tant qu'un
-     filtre est actif, pour qu'il ne s'oublie pas. #}
-  <details class="filter-panel"{{ ' open' if filters.driver_id }}>
-    <summary class="btn btn--secondary">
-      <span aria-hidden="true">🔎</span> Filtres
-      {%- if filters.driver_id %}<span class="filter-panel__on">1 actif</span>{% endif %}
-    </summary>
-  <form method="get" class="card filter-bar" style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end;">
-    {% if not own_only %}
-    <div class="field" style="margin:0; min-width:180px;">
-      <label>Chauffeur</label>
-      <select name="driver_id">
-        <option value="">Tous</option>
-        {% for d in drivers %}
-        <option value="{{ d.id }}" {{ 'selected' if filters.driver_id == d.id }}>{{ d.last_name }} {{ d.first_name }}</option>
-        {% endfor %}
-      </select>
-    </div>
-    {% endif %}
-    <div class="field" style="margin:0;">
-      <label>Semaine du</label>
-      <input type="date" name="date" value="{{ monday }}">
-    </div>
-    <button type="submit" class="btn btn--secondary">Afficher</button>
-    <a href="{{ url_for('planning.calendar_view', driver_id=filters.driver_id) }}" class="btn btn--secondary">Aujourd'hui</a>
-    {% if filters.driver_id %}
-    <a href="{{ url_for('planning.calendar_view', date=monday) }}" class="btn btn--ghost">Retirer le filtre</a>
-    {% endif %}
-  </form>
-  </details>
-
-    {{ week_next('next') }}
-  </div>
+  {{ week_nav_row('planning.calendar_view', prev_date, next_date, monday, filters, drivers, own_only) }}
 
   {# --------------------------------------------------- vue grille (desktop) #}
   <div class="planning-grid" id="planning-grid" data-today="{{ today_date }}">
@@ -216,6 +154,8 @@
           <span class="planning-chip__title">{{ ev.title }}</span>
           <span class="planning-chip__meta">{{ ev.driver_label }}</span>
           {% if ev.vehicle %}<span class="planning-chip__vehicle">{{ ev.vehicle }}</span>{% endif %}
+          {% if ev.flight %}<span class="planning-chip__line" title="{{ ev.flight_text }}">{{ ev.flight_icon }} {{ ev.flight }}</span>{% endif %}
+          {% if ev.pickup_dropoff %}<span class="planning-chip__line">{{ ev.pickup_dropoff }}</span>{% endif %}
         </a>
         <a class="planning-eye" href="{{ ev.pdf_url }}" target="_blank" rel="noopener"
            data-pdf-preview data-pdf-title="Aperçu PDF — {{ ev.title }}"
@@ -234,13 +174,7 @@
     {% endfor %}
   </div>
 
-  {# Rappel des flèches sous le calendrier : sur téléphone, la grille est
-     longue et remonter en haut pour changer de semaine est pénible. Masqué
-     sur écran large, où celles du haut restent visibles. #}
-  <div class="week-nav-row week-nav-row--bottom">
-    {{ week_prev() }}
-    {{ week_next() }}
-  </div>
+  {{ week_nav_bottom('planning.calendar_view', prev_date, next_date, filters) }}
 
   <script id="planning-events" type="application/json">{{ events | tojson }}</script>
   <script src="{{ url_for('static', filename='js/planning.js') }}"></script>
