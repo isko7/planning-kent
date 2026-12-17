@@ -212,9 +212,19 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   jour de la mission quand il change selon le jour ; un avertissement
   s'affiche si le vol ne vole pas d'habitude ce jour-là. Cette base ne
   couvre pas tous les vols (certaines compagnies ou lignes manquent) : le
-  message le dit, et le vol se saisit alors à la main. Le statut, l'heure
-  révisée et les retards ne viennent qu'avec une formule payante, que le
-  code utilise d'office si la clé y donne droit. Sur la fiche, **✈ Vérifier** montre le vol tel
+  message le dit. Le statut, l'heure révisée et les retards ne viennent
+  qu'avec une formule payante, que le code utilise d'office si la clé y
+  donne droit.
+  **Seconde source : AeroDataBox** (`app/aerodatabox.py`, si
+  `AERODATABOX_API_KEY` est renseignée). La recherche par numéro s'y
+  reporte quand AirLabs ne trouve pas le vol ou n'en donne pas l'heure
+  (compagnie absente de sa base, quota atteint, service injoignable) : le
+  vol de la date de la mission, d'après le programme de la compagnie. La
+  recherche par ville y ajoute les arrivées (ou départs) de l'aéroport de
+  Paris à ±3 h de l'heure donnée, que la base d'AirLabs peut ignorer ; un
+  vol présent dans les deux n'apparaît qu'une fois (celui d'AeroDataBox,
+  propre à la date). Chaque résultat indique sa source. Sans cette clé,
+  AirLabs seul ; sans aucune clé, le vol se saisit à la main. Sur la fiche, **✈ Vérifier** montre le vol tel
   qu'AirLabs le connaît, sans rien enregistrer. Les réponses sont gardées
   quelques minutes par l'instance, pour ménager le quota.
   Le **lien de suivi** mène à la fiche du vol sur parisaeroport.fr quand la
@@ -582,6 +592,8 @@ Dans *Project → Settings → Environment Variables* :
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | identifiants SMTP |
 | `SMTP_FROM_NAME` / `SMTP_FROM_EMAIL` | expéditeur affiché |
 | `PAUSE_LABELS` | libellés proposés pour un trajet « (pause) » du formulaire d'OM, séparés par des `\|` (et non des virgules : un libellé peut en contenir une). Vide = saisie libre. Défaut : `Pause + Attente Clients\|Pause 15 min\|Pause 30 min` |
+| `AERODATABOX_API_KEY` | clé AeroDataBox, seconde source de vols (vols absents de la base d'AirLabs). S'abonner à AeroDataBox sur RapidAPI (offre gratuite « Basic » pour commencer) et copier la clé X-RapidAPI-Key. Vide = AirLabs seul |
+| `AERODATABOX_API_URL` | à laisser vide avec une clé RapidAPI ; `https://prod.api.market/api/v1/aedbx/aerodatabox` avec une clé API.market |
 | `AIRLABS_API_KEY` | clé AirLabs (recherche de vol : « ✈ Rechercher », « 🔎 Trouver le vol », « ✈ Vérifier »). Créer un compte sur airlabs.co (formule gratuite) et copier la clé de l'API. Vide = recherches désactivées, vol saisi à la main |
 | `COMPANY_*`, `OM_LEGAL_REF`, `BC_LEGAL_REF` | si différent des valeurs par défaut (voir `.env.example`) |
 
@@ -776,7 +788,8 @@ app/
                        ordre de passage le plus court (Plan de Ramassage)
   places.py            adresses prédéfinies : nom de lieu -> coordonnées
                        GPS ou adresse (pour routing.py et le navigateur)
-  flights.py           vols : recherche AirLabs, lien de suivi Paris Aéroport
+  flights.py           vols : recherche (AirLabs, puis AeroDataBox), lien de suivi Paris Aéroport
+  aerodatabox.py       vols : seconde source, AeroDataBox
   utils.py             formats de date/heure en français
   routes/              blueprints Flask
   templates/           pages Jinja2 (interface web)

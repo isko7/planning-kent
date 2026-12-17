@@ -1645,6 +1645,7 @@ input.tour-stop__time {
 .flight-result__route { color: var(--muted); }
 .flight-result__changed { color: var(--warn-text); font-weight: 700; }
 .flight-result__note { margin-top: 4px; color: var(--muted); font-style: italic; }
+.flight-result__source { color: var(--muted); font-weight: normal; font-size: 0.9em; }
 .flight-result__row .flight-chip { margin-top: 5px; }
 .flight-chip {
   display: inline-block; padding: 2px 10px; border-radius: 20px; font: inherit; font-size: 12px; font-weight: 700;

@@ -223,3 +223,12 @@ GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY") or env("NEXT_PUBLIC_GOOGLE_MAPS
 # l'activer et le reste de l'application fonctionne normalement.
 AIRLABS_API_KEY = env("AIRLABS_API_KEY", "")
 AIRLABS_API_URL = (env("AIRLABS_API_URL") or "https://airlabs.co/api/v9").rstrip("/")
+
+# Seconde source, essayée quand AirLabs ne trouve pas (compagnie ou ligne
+# absente de sa base, quota atteint) et ajoutée à la recherche par ville :
+# AeroDataBox (app/aerodatabox.py), loué sur une place de marché d'API qui
+# fournit la clé — RapidAPI par défaut, ou API.market
+# (AERODATABOX_API_URL=https://prod.api.market/api/v1/aedbx/aerodatabox).
+# Sans clé, AirLabs seul.
+AERODATABOX_API_KEY = env("AERODATABOX_API_KEY", "")
+AERODATABOX_API_URL = (env("AERODATABOX_API_URL") or "https://aerodatabox.p.rapidapi.com").rstrip("/")
