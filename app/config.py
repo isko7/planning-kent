@@ -215,12 +215,11 @@ TOMTOM_API_KEY = env("TOMTOM_API_KEY", "")
 # nommée ainsi ailleurs.
 GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY") or env("NEXT_PUBLIC_GOOGLE_MAPS_API_KEY", "")
 
-# --- Recherche de vol (numéro -> heure) --------------------------------
-# AeroDataBox, loué sur une place de marché d'API qui fournit la clé :
-# RapidAPI par défaut, ou API.market (AERODATABOX_API_URL=
-# https://prod.api.market/api/v1/aedbx/aerodatabox). Appelé côté serveur
+# --- Recherche de vol ----------------------------------------------------
+# AirLabs (airlabs.co, clé gratuite à la création du compte) : numéro de vol
+# -> heure et ville, ville et heure -> numéro de vol. Appelé côté serveur
 # seulement (app/flights.py), comme TomTom : la clé ne part jamais dans le
-# navigateur. Sans clé, « ✈ Rechercher » explique comment l'activer et le
-# reste de l'application fonctionne normalement.
-AERODATABOX_API_KEY = env("AERODATABOX_API_KEY", "")
-AERODATABOX_API_URL = (env("AERODATABOX_API_URL") or "https://aerodatabox.p.rapidapi.com").rstrip("/")
+# navigateur. Sans clé, les boutons de recherche expliquent comment
+# l'activer et le reste de l'application fonctionne normalement.
+AIRLABS_API_KEY = env("AIRLABS_API_KEY", "")
+AIRLABS_API_URL = (env("AIRLABS_API_URL") or "https://airlabs.co/api/v9").rstrip("/")

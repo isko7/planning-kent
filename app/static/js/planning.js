@@ -67,17 +67,17 @@
     });
   }
 
-  // Les deux lignes ajoutées à chaque mission : le vol (« ✈ AF 1234 -
-  // 14h30 ») et la prise en charge / dépose (« PEC 13h00 - Dépose 18h30 »),
-  // chacune seulement si la mission la renseigne.
+  // Les deux lignes ajoutées à chaque mission : le vol (« 🛬 AF 1234 -
+  // 14h30 », l'icône du sens) et la prise en charge / dépose (« PEC 13h00 -
+  // Dépose 18h30 »), chacune seulement si la mission la renseigne.
   function extraLines(ev, className) {
-    return (ev.flight ? '<span class="' + className + '">✈ ' + escapeHtml(ev.flight) + "</span>" : "")
+    return (ev.flight ? '<span class="' + className + '">' + escapeHtml((ev.flight_icon || "✈") + " " + ev.flight) + "</span>" : "")
       + (ev.pickup_dropoff ? '<span class="' + className + '">' + escapeHtml(ev.pickup_dropoff) + "</span>" : "");
   }
 
   // Infobulle d'un bloc : tout ce qu'il dit, même quand sa hauteur le coupe.
   function tooltip(ev) {
-    return [ev.title, ev.driver_label, ev.vehicle, ev.flight && "Vol " + ev.flight, ev.pickup_dropoff]
+    return [ev.title, ev.driver_label, ev.vehicle, ev.flight_text, ev.pickup_dropoff]
       .filter(Boolean).join(" — ");
   }
 

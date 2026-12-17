@@ -51,7 +51,7 @@
       <div class="pv2__track">
         <div class="pv2__lanes" style="grid-template-rows: repeat({{ row.lanes }}, minmax(46px, auto));">
           {% for ev in row.events %}
-          {% set lines = [ev.title, ev.driver_label, ev.vehicle, ('Vol ' ~ ev.flight) if ev.flight else '', ev.pickup_dropoff] %}
+          {% set lines = [ev.title, ev.driver_label, ev.vehicle, ev.flight_text, ev.pickup_dropoff] %}
           <div class="pv2-event{{ ' pv2-event--allday' if ev.all_day }}{{ ' pv2-event--short' if ev.short }}{{ ' pv2-event--continues' if ev.continues_next_day }}{{ ' pv2-event--continued' if ev.continued_from_previous_day }}"
                style="grid-column: {{ ev.col_start }} / {{ ev.col_end }}; grid-row: {{ ev.lane + 1 }}; --chip-color: {{ ev.color }};{{ ' --real: %s%%;' % ev.real_pct if ev.short }}"
                title="{{ lines | select | join(' — ') }}">
@@ -70,7 +70,7 @@
               </span>
               <span class="pv2-event__title">{{ ev.title }}</span>
               <span class="pv2-event__meta">{{ ev.driver_label }}{{ ' · ' ~ ev.vehicle if ev.vehicle }}</span>
-              {% if ev.flight %}<span class="pv2-event__line">✈ {{ ev.flight }}</span>{% endif %}
+              {% if ev.flight %}<span class="pv2-event__line">{{ ev.flight_icon }} {{ ev.flight }}</span>{% endif %}
               {% if ev.pickup_dropoff %}<span class="pv2-event__line">{{ ev.pickup_dropoff }}</span>{% endif %}
             </a>
             <a class="planning-eye" href="{{ ev.pdf_url }}" target="_blank" rel="noopener"

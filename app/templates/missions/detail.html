@@ -154,17 +154,24 @@
           {% endif %}
         </div>
       </div>
-      {% if mission.flight_number or mission.flight_time %}
-      <div class="item">
+      {# Vol : la phrase de l'OM, le lien de suivi sur le site de Paris
+         Aéroport (pour tous, chauffeur compris) et, pour un administrateur,
+         la vérification du vol tel qu'il est annoncé. #}
+      {% if flight %}
+      <div class="item item--wide">
         <div class="label">Vol</div>
         <div class="value price-value">
-          <span>{{ mission.flight_number or '' }}{{ ' - ' if mission.flight_number and mission.flight_time }}{{ mission.flight_time | fmt_time }}</span>
+          <span>{{ flight.icon }} {{ flight.text }}</span>
+          {% if flight.url %}
+          <a href="{{ flight.url }}" target="_blank" rel="noopener" class="btn btn--ghost btn--sm"
+             title="Suivre ce vol sur le site de Paris Aéroport">Suivi Paris Aéroport ↗</a>
+          {% endif %}
           {% if is_admin and mission.flight_number %}
           {# Statut du vol tel qu'annoncé (retard…) : rien n'est enregistré. #}
           <button type="button" class="btn btn--ghost btn--sm" data-flight-check
                   data-url="{{ url_for('missions.flight_lookup') }}" data-result="flight-check-result"
                   data-number="{{ mission.flight_number }}" data-date="{{ mission.mission_date or '' }}"
-                  data-role="{{ quick_edit.flight_role }}"
+                  data-direction="{{ flight.direction }}"
                   title="Voir le vol tel qu'il est annoncé (statut, retard)">✈ Vérifier</button>
           {% endif %}
         </div>
@@ -175,7 +182,8 @@
     <div class="flight-result flight-result--card" id="flight-check-result" aria-live="polite" hidden></div>
     {% endif %}
     {% if mission.remarks %}
-      <div class="field" style="margin-top:6px;"><label>Remarques</label><div>{{ mission.remarks }}</div></div>
+      {# Téléphones, emails et liens des remarques : cliquables, comme sur le PDF. #}
+      <div class="field" style="margin-top:6px;"><label>Remarques</label><div>{{ mission.remarks | linkify }}</div></div>
     {% endif %}
   </div>
 

@@ -154,7 +154,7 @@
           <span class="planning-chip__title">{{ ev.title }}</span>
           <span class="planning-chip__meta">{{ ev.driver_label }}</span>
           {% if ev.vehicle %}<span class="planning-chip__vehicle">{{ ev.vehicle }}</span>{% endif %}
-          {% if ev.flight %}<span class="planning-chip__line">✈ {{ ev.flight }}</span>{% endif %}
+          {% if ev.flight %}<span class="planning-chip__line" title="{{ ev.flight_text }}">{{ ev.flight_icon }} {{ ev.flight }}</span>{% endif %}
           {% if ev.pickup_dropoff %}<span class="planning-chip__line">{{ ev.pickup_dropoff }}</span>{% endif %}
         </a>
         <a class="planning-eye" href="{{ ev.pdf_url }}" target="_blank" rel="noopener"

@@ -23,6 +23,9 @@ DEMO_MISSION = {
     "show_price": True,
     "flight_number": "XX 1234",
     "flight_time": "13:00",
+    "flight_direction": "arrival",
+    "flight_city": "Exempleville",
+    "flight_route": "",
     "legs": [
         {"start_time": "11:00", "end_time": "11:00", "vehicle_plate": "AA-123-AA",
          "label": "Prise de service - Dépôt KENT", "is_checkpoint": True},

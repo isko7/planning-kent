@@ -10,9 +10,11 @@ import re
 from datetime import datetime, date
 from app.config import PAUSE_LABELS, PINNED_CLIENT_NAME
 from app.db import get_db
-from app.utils import (airport_pause_label, is_airport, legs_time_summary, now_paris,
-                       parse_iso_date, place_airport_pause, reschedule_stops,
-                       retime_legs_from_stops, stop_place_label)
+from app.utils import (FLIGHT_ARRIVAL, FLIGHT_DEPARTURE, FLIGHT_DIRECTIONS, _fold,
+                       airport_pause_label, flight_direction_from_name, is_airport,
+                       legs_time_summary, now_paris, opposite_flight_direction, parse_iso_date,
+                       place_airport_pause, reschedule_stops, retime_legs_from_stops,
+                       stop_place_label)
 
 
 def row_to_dict(row):
@@ -837,9 +839,10 @@ def create_mission(data):
             """INSERT INTO missions (reference, mission_name, shuttle_label, driver_id,
                mission_date, motif, remarks, client_id, bc_client_name, bc_client_address,
                bc_client_postal_code, bc_client_city, bc_client_phone,
-               emission_date, price, price_hidden, flight_number, flight_time, status,
-               om_template_id, bc_template_id, amplitude_minutes, driving_minutes, pause_minutes)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               emission_date, price, price_hidden, flight_number, flight_time, flight_direction,
+               flight_city, flight_route, status, om_template_id, bc_template_id,
+               amplitude_minutes, driving_minutes, pause_minutes)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (reference, data.get("mission_name") or None,
              data.get("shuttle_label") or None, data["driver_id"], data["mission_date"],
              data.get("motif") or "Transport Occasionnel",
@@ -849,6 +852,8 @@ def create_mission(data):
              data.get("bc_client_phone"), data.get("emission_date"),
              data.get("price"), 1 if data.get("price_hidden") else 0,
              data.get("flight_number") or None, data.get("flight_time") or None,
+             data.get("flight_direction") or None, data.get("flight_city") or None,
+             data.get("flight_route") or None,
              data.get("status") or "brouillon",
              data.get("om_template_id") or None, data.get("bc_template_id") or None,
              amplitude, driving, pause),
@@ -887,6 +892,9 @@ def _copy_base_fields(src):
         # le même vol.
         "flight_number": src.get("flight_number"),
         "flight_time": src.get("flight_time"),
+        "flight_direction": src.get("flight_direction"),
+        "flight_city": src.get("flight_city"),
+        "flight_route": src.get("flight_route"),
         "status": "brouillon",
         "om_template_id": src["om_template_id"],
         "bc_template_id": src["bc_template_id"],
@@ -977,6 +985,55 @@ def stop_is_airport(stop):
     return is_airport(label, known["address"] if known else "")
 
 
+def mission_flight_direction(mission):
+    """Sens du vol d'une mission : celui qui est enregistré, à défaut celui
+    de la lettre A/R de son nom (A = décollage, R = atterrissage), à défaut
+    celui de ses arrêts (premier arrêt à l'aéroport : atterrissage ; dernier :
+    décollage). None si rien ne le dit."""
+    direction = mission.get("flight_direction")
+    if direction in FLIGHT_DIRECTIONS:
+        return direction
+    direction = flight_direction_from_name(mission.get("mission_name"))
+    if direction:
+        return direction
+    stops = mission.get("stops") or []
+    if stops and stop_is_airport(stops[0]):
+        return FLIGHT_ARRIVAL
+    if stops and stop_is_airport(stops[-1]):
+        return FLIGHT_DEPARTURE
+    return None
+
+
+# Aéroports de Paris reconnus dans un libellé d'arrêt (ou l'adresse de
+# l'adresse prédéfinie qu'il cite) : code IATA, puis ce qui le nomme.
+_PARIS_AIRPORTS = (
+    ("CDG", re.compile(r"\b(cdg|roissy|charles de gaulle)\b")),
+    ("ORY", re.compile(r"\b(orly|ory)\b")),
+    ("BVA", re.compile(r"\b(beauvais|bva)\b")),
+)
+
+
+def mission_airport(mission, direction=None):
+    """Aéroport de Paris de la mission (« CDG », « ORY », « BVA ») : celui du
+    premier arrêt pour un atterrissage, du dernier pour un décollage, à
+    défaut le premier des deux qui en nomme un. None sinon."""
+    from app.places import find_place  # import local : app.places importe repo
+    stops = mission.get("stops") or []
+    if not stops:
+        return None
+    direction = direction or mission_flight_direction(mission)
+    ordered = ([stops[0]] if direction == FLIGHT_ARRIVAL else
+               [stops[-1]] if direction == FLIGHT_DEPARTURE else [stops[0], stops[-1]])
+    for stop in ordered:
+        label = stop_place_label(stop)
+        known = find_place(label) or find_place(stop.get("address") or "")
+        text = _fold(" ".join([label, known["address"] if known else ""]))
+        for code, pattern in _PARIS_AIRPORTS:
+            if pattern.search(text):
+                return code
+    return None
+
+
 def create_return_mission(mission_id, start_date=None, start_time=None):
     """Crée le trajet retour : arrêts et trajets dans l'ordre inverse,
     prise en charge <-> dépose inversées, libellés de trajet retournés
@@ -997,9 +1054,12 @@ def create_return_mission(mission_id, start_date=None, start_time=None):
         return None
     data = _copy_base_fields(src)
     data["mission_name"] = _swap_direction_suffix(data.get("mission_name"))
-    # Le vol de l'aller (celui qu'on attendait à l'aéroport) n'est pas celui
-    # du retour : laissé vide, à saisir.
-    data["flight_number"] = data["flight_time"] = None
+    # Le vol de l'aller n'est pas celui du retour : numéro, heure et ville
+    # restent à saisir. Le sens, lui, s'inverse — celui que donne la lettre
+    # A/R du nom retourné, à défaut le contraire de celui de l'aller.
+    data["flight_number"] = data["flight_time"] = data["flight_city"] = data["flight_route"] = None
+    data["flight_direction"] = (flight_direction_from_name(data["mission_name"])
+                                or opposite_flight_direction(src.get("flight_direction")))
     data["legs"] = [_reverse_leg(l) for l in reversed(src["legs"])]
     data["stops"] = [_copy_stop(s) | {"stop_type": _STOP_TYPE_SWAP.get(s["stop_type"], s["stop_type"])}
                       for s in reversed(src["stops"])]
@@ -1031,7 +1091,8 @@ def update_mission(mission_id, data):
                client_id=?, bc_client_name=?, bc_client_address=?, bc_client_postal_code=?,
                bc_client_city=?, bc_client_phone=?,
                emission_date=?, price=?, price_hidden=?, flight_number=?, flight_time=?,
-               status=?, om_template_id=?, bc_template_id=?,
+               flight_direction=?, flight_city=?, flight_route=?, status=?, om_template_id=?,
+               bc_template_id=?,
                amplitude_minutes=?, driving_minutes=?, pause_minutes=?,
                updated_at=?""" + resend + " WHERE id=?",
             (data["driver_id"], data["mission_date"], data.get("mission_name") or None,
@@ -1043,6 +1104,8 @@ def update_mission(mission_id, data):
              data.get("bc_client_phone"), data.get("emission_date"),
              data.get("price"), 1 if data.get("price_hidden") else 0,
              data.get("flight_number") or None, data.get("flight_time") or None,
+             data.get("flight_direction") or None, data.get("flight_city") or None,
+             data.get("flight_route") or None,
              data.get("status") or "brouillon",
              data.get("om_template_id") or None, data.get("bc_template_id") or None,
              amplitude, driving, pause,

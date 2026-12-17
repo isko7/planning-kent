@@ -12,7 +12,8 @@ from app import repo
 from app.auth import current_user, is_admin
 from app.config import CALENDAR_FEED_TOKEN
 from app.ical_service import build_ics, local_to_utc
-from app.utils import (driver_color, flight_label, fmt_hours_minutes, legs_time_summary, now_paris,
+from app.utils import (FLIGHT_DIRECTION_ICONS, driver_color, flight_direction_from_name, flight_label,
+                       flight_summary, fmt_hours_minutes, legs_time_summary, now_paris,
                        pickup_dropoff_label, pickup_dropoff_times, service_time_range)
 
 bp = Blueprint("planning", __name__, url_prefix="/planning")
@@ -38,6 +39,9 @@ def _build_event(mission, drivers_by_id):
     driver = drivers_by_id.get(mission["driver_id"])
     driver_name = f"{mission['driver_last_name']} {mission['driver_first_name']}"
     pickup, dropoff = pickup_dropoff_times(mission.get("stops"))
+    # Sens du vol : enregistré, à défaut la lettre A/R du nom (les arrêts
+    # chargés ici n'ont que leur type et leur heure).
+    direction = mission.get("flight_direction") or flight_direction_from_name(mission.get("mission_name"))
     event = {
         "mission_id": mission["id"],
         "reference": mission["reference"],
@@ -55,6 +59,10 @@ def _build_event(mission, drivers_by_id):
         # prise en charge et dernière dépose du Billet Collectif). Vides si la
         # mission n'en dit rien.
         "flight": flight_label(mission.get("flight_number"), mission.get("flight_time")),
+        "flight_icon": FLIGHT_DIRECTION_ICONS.get(direction, "✈"),
+        # La phrase entière (sens, ville) : infobulle et flux iCalendar.
+        "flight_text": flight_summary(mission.get("flight_number"), mission.get("flight_time"),
+                                      direction, mission.get("flight_city")),
         "pickup_dropoff": pickup_dropoff_label(pickup, dropoff),
         "status": mission["status"],
         "date": mission["mission_date"],
@@ -288,8 +296,8 @@ def _ics_description(mission, event):
     parts = [f"Chauffeur : {event['driver_name']}"]
     if event.get("vehicle"):
         parts.append(f"Véhicule : {event['vehicle']}")
-    if event.get("flight"):
-        parts.append(f"Vol : {event['flight']}")
+    if event.get("flight_text"):
+        parts.append(event["flight_text"])
     if event.get("pickup_dropoff"):
         parts.append(event["pickup_dropoff"].replace("PEC", "Prise en charge", 1))
     if mission.get("client_name"):

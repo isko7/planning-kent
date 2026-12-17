@@ -425,6 +425,9 @@ table.edit-rows select.relay-driver { width: 100%; background: var(--relay-bg); 
 .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 18px 0; }
 .meta-grid .item .label { font-size: 11.5px; text-transform: uppercase; color: var(--muted); font-weight: 700; letter-spacing: 0.3px; }
 .meta-grid .item .value { font-size: 15px; margin-top: 3px; }
+/* Élément sur deux colonnes (le vol : une phrase entière). */
+.meta-grid .item--wide { grid-column: span 2; }
+@media (max-width: 560px) { .meta-grid .item--wide { grid-column: auto; } }
 
 .attachment-item {
   display: flex; align-items: center; justify-content: space-between;
@@ -1591,27 +1594,65 @@ input.tour-stop__time {
   .vehicle-swap__arrow { display: none; }
 }
 
-/* Numéro de vol du formulaire OM : « ✈ Rechercher » à droite de la saisie,
-   comme la bascule du prix ; le résultat de la recherche dessous. */
+/* Vol des voyageurs (formulaire OM) : l'interrupteur Décollage /
+   Atterrissage, puis numéro, heure et ville, chacun avec sa recherche. */
+.flight-block {
+  min-width: 0; margin: 0 0 16px; padding: 10px 16px 14px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface-alt);
+}
+.flight-block > legend {
+  padding: 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .4px; color: var(--ink-soft);
+}
+.flight-block__head { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; margin: 2px 0 12px; }
+.flight-block__head .hint { font-size: 12px; color: var(--muted); }
+.flight-block > .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.flight-block .field { margin-bottom: 6px; }
+.flight-block__grid {
+  display: grid; gap: 0 16px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr) minmax(0, 1.4fr);
+}
+@media (max-width: 860px) { .flight-block__grid { grid-template-columns: 1fr; } }
+/* L'interrupteur : deux boutons collés, icône et libellé ; le sens choisi
+   en aplat bleu. Les boutons radio restent dans la page (clavier,
+   formulaire), seulement invisibles. */
+.flight-switch {
+  display: inline-flex; border: 1px solid var(--line-strong); border-radius: 8px;
+  overflow: hidden; background: var(--surface);
+}
+.flight-switch__opt {
+  position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px;
+  cursor: pointer; font-size: 13.5px; font-weight: 700; color: var(--ink-soft); user-select: none;
+}
+.flight-switch__opt + .flight-switch__opt { border-left: 1px solid var(--line-strong); }
+.flight-switch__opt input { position: absolute; opacity: 0; pointer-events: none; }
+.flight-switch__opt:hover { background: var(--hover); }
+.flight-switch__opt.is-on { background: var(--blue); color: #fff; }
+.flight-switch__opt:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: -3px; }
+/* Champ et son bouton de recherche, côte à côte. Le numéro de vol se lit
+   en majuscules, comme il est enregistré. */
 .flight-field { display: flex; align-items: center; gap: 8px; }
-.flight-field input[type="text"] { flex: 1 1 auto; min-width: 0; text-transform: uppercase; }
-.flight-field input[type="text"]::placeholder { text-transform: none; }
+.flight-field input[type="text"] { flex: 1 1 auto; min-width: 0; }
 .flight-field button { flex: none; white-space: nowrap; }
-.flight-result { margin-top: 6px; font-size: 12.5px; color: var(--ink-soft); }
+#flight-number { text-transform: uppercase; }
+#flight-number::placeholder { text-transform: none; }
+/* Résultats d'une recherche (formulaire) ou d'une vérification (fiche). */
+.flight-result { margin-top: 8px; font-size: 12.5px; color: var(--ink-soft); }
 .flight-result:empty { display: none; }
 .flight-result.is-error { color: var(--err-text); font-weight: 700; }
 .flight-result__row + .flight-result__row { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
 .flight-result__row.is-canceled .flight-result__head { color: var(--err-text); }
 .flight-result__route { color: var(--muted); }
-.flight-result__times { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.flight-result__changed { color: var(--warn-text); font-weight: 700; }
+.flight-result__note { margin-top: 4px; color: var(--muted); font-style: italic; }
+.flight-result__row .flight-chip { margin-top: 5px; }
 .flight-chip {
-  display: inline-block; padding: 2px 9px; border-radius: 20px; font: inherit; font-size: 12px; font-weight: 700;
+  display: inline-block; padding: 2px 10px; border-radius: 20px; font: inherit; font-size: 12px; font-weight: 700;
   border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
 }
 button.flight-chip { cursor: pointer; }
 button.flight-chip:hover { background: var(--hover); }
 .flight-chip.is-chosen { border-color: var(--blue); background: var(--blue-bg); color: var(--blue-text); }
-.flight-chip.is-changed { border-color: var(--warn-line); background: var(--warn-bg); color: var(--warn-text); }
 /* Fiche : le résultat de « ✈ Vérifier » sous les informations de la mission. */
 .flight-result--card {
   margin: -4px 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;

@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 from flask import (
@@ -15,7 +16,7 @@ from app.pdf_service import (
 )
 from app.email_service import (send_mission_email, send_bulk_email,
                                send_followup_email, EmailError)
-from app.flights import FlightLookupError, lookup_flight
+from app.flights import FlightLookupError, lookup_flight, paris_aeroport_flight_url, search_flights
 from app.places import (find_place, mission_points, mission_points_for_page,
                         parse_coordinates, place_key, places_for_page, stop_parts)
 from app.routing import (estimate_route, format_duration, add_minutes,
@@ -24,7 +25,8 @@ from app.routing import (estimate_route, format_duration, add_minutes,
                          RoutingError)
 from app.routes.settings import get_address_search_provider
 from app.utils import (
-    DEFAULT_PARTNER_EMAIL_BODY, DEFAULT_PARTNER_EMAIL_SUBJECT, LEG_ARROW, _fold,
+    DEFAULT_PARTNER_EMAIL_BODY, DEFAULT_PARTNER_EMAIL_SUBJECT, FLIGHT_DIRECTION_ICONS,
+    FLIGHT_DIRECTIONS, LEG_ARROW, _fold, flight_summary,
     balance_passenger_counts, day_label, fmt_date_full, fmt_date_long, fmt_date_short,
     fmt_hours_minutes, fmt_time, is_depot, is_valid_time, legs_distance_summary,
     legs_time_summary, normalize_flight_number, normalize_time, now_paris, parse_iso_date,
@@ -174,9 +176,16 @@ def _mission_form_to_data(form):
         # réglage soit le même qu'au bouton de la fiche.
         "price_hidden": form.get("price_hidden") == "1",
         # Vol : numéro en majuscules, heure ramenée à HH:MM comme celles des
-        # trajets (le champ est libre : « 14h30 » est accepté).
+        # trajets (le champ est libre : « 14h30 » est accepté), sens de
+        # l'interrupteur décollage / atterrissage, ville de provenance ou de
+        # destination.
         "flight_number": normalize_flight_number(form.get("flight_number")) or None,
         "flight_time": normalize_time(form.get("flight_time", "").strip()) or None,
+        "flight_direction": form.get("flight_direction") if form.get("flight_direction") in FLIGHT_DIRECTIONS else None,
+        "flight_city": " ".join(form.get("flight_city", "").split()) or None,
+        # Aéroports du vol trouvé par la recherche (champ caché, « CDG-XXX ») :
+        # ils adressent le lien de suivi sur le site de Paris Aéroport.
+        "flight_route": _flight_route(form.get("flight_route")),
         "status": form.get("status") or "brouillon",
         "om_template_id": int(form["om_template_id"]) if form.get("om_template_id") else None,
         "bc_template_id": int(form["bc_template_id"]) if form.get("bc_template_id") else None,
@@ -384,6 +393,7 @@ def _blank_mission(stops=None):
         "driver_id": None, "client_id": None, "om_template_id": None, "bc_template_id": None,
         "mission_date": "", "mission_name": "", "emission_date": now_paris().date().isoformat(),
         "shuttle_label": "", "price": "", "remarks": "", "flight_number": "", "flight_time": "",
+        "flight_direction": None, "flight_city": "", "flight_route": "",
         "bc_client_name": "", "bc_client_address": "", "bc_client_postal_code": "",
         "bc_client_city": "", "bc_client_phone": "",
         "legs": [], "stops": stops or [],
@@ -647,10 +657,10 @@ def detail_mission(mission_id):
         itinerary_url = build_mission_itinerary_url(mission["legs"], points)
         # Fenêtres « Changer de chauffeur » / « Changer de véhicule ».
         quick_edit = {"drivers": _driver_choices(mission),
-                      "vehicles": _vehicle_choices(vehicles),
-                      "flight_role": _flight_role(mission["stops"])}
+                      "vehicles": _vehicle_choices(vehicles)}
     return render_template("missions/detail.html", mission=mission, emails=emails,
                             mission_vehicles=vehicles, quick_edit=quick_edit,
+                            flight=_flight_display(mission),
                             positions=ATTACHMENT_POSITIONS,
                             billing_summary=_billing_summary(mission),
                             legs_summary=legs_time_summary(mission["legs"]),
@@ -709,16 +719,31 @@ def _vehicle_choices(mission_vehicles):
     return vehicles
 
 
-def _flight_role(stops):
-    """Quelle heure du vol compte pour la mission : « arrival » quand les
-    voyageurs sont pris en charge à l'aéroport (premier arrêt), « departure »
-    quand ils y sont déposés (dernier arrêt), '' si aucun des deux n'est un
-    aéroport. Même lecture que le formulaire (flight_lookup.js)."""
-    if stops and repo.stop_is_airport(stops[0]):
-        return "arrival"
-    if stops and repo.stop_is_airport(stops[-1]):
-        return "departure"
-    return ""
+def _flight_display(mission):
+    """Le vol tel que la fiche l'affiche : icône du sens, phrase de l'OM
+    (« Vol AF 1234 : Atterrissage à 14h30 en provenance de … »), lien de
+    suivi sur le site de Paris Aéroport, et de quoi le vérifier (sens,
+    aéroport). None sans numéro ni heure."""
+    if not mission.get("flight_number") and not mission.get("flight_time"):
+        return None
+    direction = repo.mission_flight_direction(mission)
+    airport = repo.mission_airport(mission, direction)
+    return {
+        "direction": direction or "",
+        "airport": airport or "",
+        "icon": FLIGHT_DIRECTION_ICONS.get(direction, "✈"),
+        "text": flight_summary(mission.get("flight_number"), mission.get("flight_time"),
+                               direction, mission.get("flight_city")),
+        "url": paris_aeroport_flight_url(mission.get("flight_number"), mission.get("mission_date"),
+                                         direction=direction, route=mission.get("flight_route"),
+                                         airport=airport),
+    }
+
+
+def _flight_route(value):
+    """« cdg-xxx » -> « CDG-XXX » ; None si ce ne sont pas deux codes IATA."""
+    route = (value or "").strip().upper()
+    return route if re.fullmatch(r"[A-Z0-9]{3}-[A-Z0-9]{3}", route) else None
 
 
 @bp.route("/<int:mission_id>/chauffeur", methods=["POST"])
@@ -779,13 +804,31 @@ def change_vehicles(mission_id):
 
 @bp.route("/vol")
 def flight_lookup():
-    """Recherche d'un vol (« ✈ Rechercher » du formulaire, « ✈ Vérifier » de
-    la fiche), en JSON : les vols trouvés pour ce numéro à cette date, et
-    l'heure proposée — l'arrivée ou le départ selon `role` (voir
-    _flight_role). La clé AeroDataBox reste côté serveur."""
+    """Numéro de vol -> heure et ville (« ✈ Rechercher » du formulaire,
+    « ✈ Vérifier » de la fiche), en JSON : le vol trouvé à la date de la
+    mission, et ce qu'il faut en reprendre selon le sens — l'heure
+    d'atterrissage et la ville de provenance, ou l'heure de décollage et la
+    ville de destination. La clé de l'API reste côté serveur."""
     try:
         result = lookup_flight(request.args.get("number"), request.args.get("date"),
-                               role=request.args.get("role") or "")
+                               direction=request.args.get("direction") or "")
+    except FlightLookupError as e:
+        return jsonify({"ok": False, "error": str(e)}), e.status
+    return jsonify({"ok": True, **result})
+
+
+@bp.route("/vol/par-ville")
+def flight_search():
+    """Ville et heure -> numéro de vol (« 🔎 Trouver le vol » du formulaire),
+    en JSON : les vols entre cette ville et l'aéroport de la mission
+    (`airport`, à défaut Roissy et Orly), à la date de la mission, les plus
+    proches de l'heure donnée en tête."""
+    airports = [a for a in (request.args.get("airport") or "").upper().split(",") if a.strip()]
+    try:
+        result = search_flights(request.args.get("city"), request.args.get("time"),
+                                request.args.get("date"),
+                                direction=request.args.get("direction") or "",
+                                airports=airports or None)
     except FlightLookupError as e:
         return jsonify({"ok": False, "error": str(e)}), e.status
     return jsonify({"ok": True, **result})

@@ -90,6 +90,8 @@ def seed_demo_data():
         "driver_id": driver_id,
         "mission_date": "2026-09-15",
         "mission_name": "Mission démo",
+        "flight_number": "XX 1234", "flight_time": "12:30",
+        "flight_direction": "arrival", "flight_city": "Exempleville",
         "motif": "Transport Occasionnel",
         "client_id": client_id,
         "emission_date": "2026-09-01",

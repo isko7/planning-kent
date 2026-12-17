@@ -182,28 +182,48 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   « CDG » ou « Orly »), une ligne de **pause « Pause + Attente Clients »**
   — la formulation de PAUSE_LABELS qui parle d'attente — suit l'arrivée à
   l'aéroport, heures à renseigner (vol, bagages).
-- **Vol des voyageurs** : deux champs du formulaire d'OM, *Numéro de vol*
-  (enregistré en majuscules, « AF 1234 ») et *Heure du vol* (arrivée du vol
-  pour une prise en charge à l'aéroport, départ pour une dépose). Ils sont
-  imprimés sur l'OM dans un bandeau **juste au-dessus des remarques**, et
-  repris par la fiche et le planning. La duplication garde le vol ; le
-  retour le laisse vide (ce n'est pas le même vol). Le bandeau vient du
-  gabarit standard : après la mise à jour, cliquer une fois **⟳ Rafraîchir
-  les templates par défaut** (écran *Templates*). D'ici là — et pour une
-  copie personnalisée qui ne connaît pas `flight_number` / `flight_time` —
-  le vol s'écrit en tête des remarques du PDF, pour ne jamais en
-  disparaître.
-  **✈ Rechercher**, à côté du numéro, demande le vol à **AeroDataBox** à la
-  date de la mission (côté serveur, `app/flights.py` : la clé ne part pas
-  dans le navigateur). L'heure proposée remplit le champ — l'arrivée si le
-  premier arrêt est un aéroport, le départ si c'est le dernier, à défaut le
-  tronçon qui arrive en France — et les autres heures trouvées (départ,
-  arrivée, chaque tronçon d'un vol avec escale) restent à un clic, avec le
-  statut et l'heure annoncée en cas de retard. Sur la fiche, **✈ Vérifier**
-  montre le vol tel qu'il est annoncé, sans rien enregistrer. Une réponse
-  est gardée 10 minutes par l'instance, pour ménager le quota. Sans clé
-  (`AERODATABOX_API_KEY`), le bouton explique comment l'activer et l'heure
-  se saisit à la main.
+- **Vol des voyageurs** (formulaire d'OM, bloc *Vol des voyageurs*) : un
+  interrupteur **Décollage / Atterrissage** (deux icônes d'avion), puis
+  *Numéro de vol* (enregistré en majuscules, « AF 1234 »), *Heure* (de
+  décollage ou d'atterrissage) et *Destination* ou *Provenance* selon
+  l'interrupteur. Tant qu'il n'a pas été choisi à la main, l'interrupteur
+  suit la **lettre de fin du nom de mission : « A » = décollage, « R » =
+  atterrissage** ; sans lettre, les arrêts (premier arrêt à l'aéroport :
+  atterrissage, dernier : décollage). Sur l'OM, un bandeau **juste
+  au-dessus des remarques** : « Vol **AF 1234** : Atterrissage à
+  **14h30** en provenance de Ville », puis un **lien cliquable vers le suivi
+  du vol sur le site de Paris Aéroport**. La fiche montre la même phrase
+  et le même lien, le planning « 🛬 / 🛫 numéro - heure ». La duplication
+  garde le vol ; le retour garde seulement le sens, inversé.
+  Le bandeau vient du gabarit standard : après la mise à jour, cliquer une
+  fois **⟳ Rafraîchir les templates par défaut** (écran *Templates*).
+  D'ici là — et pour une copie personnalisée qui ne connaît pas les
+  variables `flight_*` — le vol s'écrit en tête des remarques du PDF.
+  **Deux recherches**, par **AirLabs** (`app/flights.py`, côté serveur : la
+  clé ne part pas dans le navigateur), à la date de la mission :
+  **✈ Rechercher** (numéro → heure et ville, selon l'interrupteur) et
+  **🔎 Trouver le vol** (ville et heure → numéro : les vols réguliers entre
+  la ville et l'aéroport de la mission — Roissy, Orly ou Beauvais d'après
+  les arrêts, à défaut Roissy et Orly —, les plus proches de l'heure en
+  tête). Ce que permet la **formule gratuite** d'AirLabs : le vol le plus
+  proche portant ce numéro, avec ses heures prévues (même horaire chaque
+  jour pour un vol régulier — la date réelle est rappelée quand elle n'est
+  pas celle de la mission) ; les heures, les jours de vol et les retards ne
+  viennent qu'avec une formule payante, que le code utilise d'office si la
+  clé y donne droit. Sur la fiche, **✈ Vérifier** montre le vol tel
+  qu'AirLabs le connaît, sans rien enregistrer. Les réponses sont gardées
+  quelques minutes par l'instance, pour ménager le quota.
+  Le **lien de suivi** mène à la fiche du vol sur parisaeroport.fr quand la
+  recherche a donné ses deux aéroports (adresse « vol-arrivee/cdg?cKey=… »,
+  construite comme le fait le site), sinon à la page des arrivées ou des
+  départs de l'aéroport. Rien pour Beauvais, qui n'est pas exploité par
+  Paris Aéroport.
+- **Liens cliquables dans les PDF** : les téléphones (« 06 12 34 56 78 »,
+  « +33 … »), emails et adresses web des remarques, de l'en-tête de
+  l'entreprise et des coordonnées du client deviennent des liens (`tel:`,
+  `mailto:`, `https://`), discrets pour les coordonnées, soulignés pour une
+  adresse web (`utils.linkify`). Une suite de chiffres plus longue (SIRET,
+  référence) n'est jamais prise pour un téléphone.
 - **Changer de chauffeur / de véhicule** depuis la fiche d'un OM
   (administrateurs), sans repasser par le formulaire : **⇄ Changer de
   chauffeur**, à côté de son nom, ouvre une fenêtre avec la liste des
@@ -499,7 +519,8 @@ clients        donneurs d'ordre, réutilisables
 templates      gabarits OM/BC (type, html, version, actif)
 missions       un ordre de mission (chauffeur, date, motif, client, statut,
                archived_at : rangée dans l'onglet « Missions archivées »,
-               flight_number / flight_time : vol des voyageurs)
+               flight_* : vol des voyageurs — numéro, heure, sens,
+               ville, aéroports)
 mission_legs   lignes du tableau « Mission » de l'OM (+ from_latitude /
                from_longitude, to_latitude / to_longitude : points GPS du
                départ et de l'arrivée posés sur la carte)
@@ -559,8 +580,7 @@ Dans *Project → Settings → Environment Variables* :
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | identifiants SMTP |
 | `SMTP_FROM_NAME` / `SMTP_FROM_EMAIL` | expéditeur affiché |
 | `PAUSE_LABELS` | libellés proposés pour un trajet « (pause) » du formulaire d'OM, séparés par des `\|` (et non des virgules : un libellé peut en contenir une). Vide = saisie libre. Défaut : `Pause + Attente Clients\|Pause 15 min\|Pause 30 min` |
-| `AERODATABOX_API_KEY` | clé AeroDataBox (bouton « ✈ Rechercher » du numéro de vol). S'abonner à AeroDataBox sur **RapidAPI** (offre gratuite « Basic » pour essayer) et copier la clé `X-RapidAPI-Key` ; ou sur **API.market**, avec alors `AERODATABOX_API_URL` ci-dessous. Une recherche coûte quelques unités du forfait. Vide = recherche désactivée, saisie à la main |
-| `AERODATABOX_API_URL` | facultatif : `https://prod.api.market/api/v1/aedbx/aerodatabox` pour une clé API.market. Défaut : `https://aerodatabox.p.rapidapi.com` (RapidAPI) |
+| `AIRLABS_API_KEY` | clé AirLabs (recherche de vol : « ✈ Rechercher », « 🔎 Trouver le vol », « ✈ Vérifier »). Créer un compte sur airlabs.co (formule gratuite) et copier la clé de l'API. Vide = recherches désactivées, vol saisi à la main |
 | `COMPANY_*`, `OM_LEGAL_REF`, `BC_LEGAL_REF` | si différent des valeurs par défaut (voir `.env.example`) |
 
 ### Microsoft 365 / Exchange Online (`SMTP_AUTH_METHOD=oauth2_o365`)
@@ -754,7 +774,7 @@ app/
                        ordre de passage le plus court (Plan de Ramassage)
   places.py            adresses prédéfinies : nom de lieu -> coordonnées
                        GPS ou adresse (pour routing.py et le navigateur)
-  flights.py           recherche d'un vol par numéro et date (AeroDataBox)
+  flights.py           vols : recherche AirLabs, lien de suivi Paris Aéroport
   utils.py             formats de date/heure en français
   routes/              blueprints Flask
   templates/           pages Jinja2 (interface web)
