@@ -182,6 +182,41 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   « CDG » ou « Orly »), une ligne de **pause « Pause + Attente Clients »**
   — la formulation de PAUSE_LABELS qui parle d'attente — suit l'arrivée à
   l'aéroport, heures à renseigner (vol, bagages).
+- **Vol des voyageurs** : deux champs du formulaire d'OM, *Numéro de vol*
+  (enregistré en majuscules, « AF 1234 ») et *Heure du vol* (arrivée du vol
+  pour une prise en charge à l'aéroport, départ pour une dépose). Ils sont
+  imprimés sur l'OM dans un bandeau **juste au-dessus des remarques**, et
+  repris par la fiche et le planning. La duplication garde le vol ; le
+  retour le laisse vide (ce n'est pas le même vol). Le bandeau vient du
+  gabarit standard : après la mise à jour, cliquer une fois **⟳ Rafraîchir
+  les templates par défaut** (écran *Templates*). D'ici là — et pour une
+  copie personnalisée qui ne connaît pas `flight_number` / `flight_time` —
+  le vol s'écrit en tête des remarques du PDF, pour ne jamais en
+  disparaître.
+  **✈ Rechercher**, à côté du numéro, demande le vol à **AeroDataBox** à la
+  date de la mission (côté serveur, `app/flights.py` : la clé ne part pas
+  dans le navigateur). L'heure proposée remplit le champ — l'arrivée si le
+  premier arrêt est un aéroport, le départ si c'est le dernier, à défaut le
+  tronçon qui arrive en France — et les autres heures trouvées (départ,
+  arrivée, chaque tronçon d'un vol avec escale) restent à un clic, avec le
+  statut et l'heure annoncée en cas de retard. Sur la fiche, **✈ Vérifier**
+  montre le vol tel qu'il est annoncé, sans rien enregistrer. Une réponse
+  est gardée 10 minutes par l'instance, pour ménager le quota. Sans clé
+  (`AERODATABOX_API_KEY`), le bouton explique comment l'activer et l'heure
+  se saisit à la main.
+- **Changer de chauffeur / de véhicule** depuis la fiche d'un OM
+  (administrateurs), sans repasser par le formulaire : **⇄ Changer de
+  chauffeur**, à côté de son nom, ouvre une fenêtre avec la liste des
+  chauffeurs. Comme dans le formulaire, l'ordre de mission déjà envoyé ne
+  vaut plus : les indicateurs d'envoi repartent à zéro, un statut
+  « envoyé » redevient « finalisé », et le message rappelle de renvoyer.
+  **⇄ Changer**, à côté du ou des véhicules (nouvel élément *Véhicule* de
+  la fiche), ouvre une fenêtre avec **une ligne par véhicule de la
+  mission** — une mission peut en compter plusieurs : chacun se remplace
+  séparément, sur tous les trajets où il roule (nombre de trajets et plage
+  horaire affichés pour les reconnaître). Le calcul se fait trajet par
+  trajet : échanger deux véhicules donne bien un échange. Pauses et relais
+  ne sont pas touchés ; un trajet seul se change par « Modifier ».
 - **Missions liées** : sur la fiche d'un OM et dans son formulaire, une
   section liste les missions liées (le lien vaut dans les deux sens). Le
   bouton « Lier des missions » ouvre une sélection multiple, les missions au
@@ -249,7 +284,23 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   n'est actif. Dans la grille, la largeur d'un jour s'ajuste en tirant le
   bord de son en-tête (au doigt comme à la souris) ; les colonnes reprennent
   des largeurs égales au rechargement, au changement de semaine, ou d'un
-  double-clic sur la poignée. Flux **iCalendar** partageable (tout le monde, ou un
+  double-clic sur la poignée. Chaque mission porte en plus, sur deux lignes,
+  son **vol** (« ✈ AF 1234 - 14h30 ») et ses heures de **prise en charge et
+  de dépose** (« PEC 13h00 - Dépose 18h30 » : la première prise en charge et
+  la dernière dépose du Billet Collectif), quand elle les renseigne ; le flux
+  iCalendar les reprend dans sa description.
+  **Planning v2** (à l'essai, bouton « 🧪 Planning v2 ») : les axes échangés,
+  **un jour par ligne et les heures de 00h à 24h en colonnes**, sur toute la
+  largeur de l'écran. Les missions qui se chevauchent ne se partagent plus
+  la largeur d'une colonne : elles s'empilent en sous-lignes, chacune avec
+  la largeur de sa durée et toutes ses informations lisibles. Une mission
+  courte est élargie pour rester lisible (la partie ajoutée est hachurée,
+  `planning.TIMELINE_MIN_MINUTES`). Mêmes filtres, mêmes droits (un
+  chauffeur n'y voit que ses missions), même œil d'aperçu du PDF ; tout est
+  placé côté serveur (grille CSS d'une colonne par minute), sans script. Sur
+  téléphone, la frise défile de côté et s'ouvre sur la première mission de
+  la semaine. Le planning habituel reste en place, à un clic.
+  Flux **iCalendar** partageable (tout le monde, ou un
   chauffeur seul) : « Partager le calendrier » donne un bouton par agenda —
   Google Agenda (le chemin à suivre aussi pour Samsung Calendar et les autres
   agendas Android, via le compte Google du téléphone), Calendrier iPhone, et
@@ -447,7 +498,8 @@ vehicles       véhicules (+ suivi : contrôle technique, entretien, km)
 clients        donneurs d'ordre, réutilisables
 templates      gabarits OM/BC (type, html, version, actif)
 missions       un ordre de mission (chauffeur, date, motif, client, statut,
-               archived_at : rangée dans l'onglet « Missions archivées »)
+               archived_at : rangée dans l'onglet « Missions archivées »,
+               flight_number / flight_time : vol des voyageurs)
 mission_legs   lignes du tableau « Mission » de l'OM (+ from_latitude /
                from_longitude, to_latitude / to_longitude : points GPS du
                départ et de l'arrivée posés sur la carte)
@@ -507,6 +559,8 @@ Dans *Project → Settings → Environment Variables* :
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | identifiants SMTP |
 | `SMTP_FROM_NAME` / `SMTP_FROM_EMAIL` | expéditeur affiché |
 | `PAUSE_LABELS` | libellés proposés pour un trajet « (pause) » du formulaire d'OM, séparés par des `\|` (et non des virgules : un libellé peut en contenir une). Vide = saisie libre. Défaut : `Pause + Attente Clients\|Pause 15 min\|Pause 30 min` |
+| `AERODATABOX_API_KEY` | clé AeroDataBox (bouton « ✈ Rechercher » du numéro de vol). S'abonner à AeroDataBox sur **RapidAPI** (offre gratuite « Basic » pour essayer) et copier la clé `X-RapidAPI-Key` ; ou sur **API.market**, avec alors `AERODATABOX_API_URL` ci-dessous. Une recherche coûte quelques unités du forfait. Vide = recherche désactivée, saisie à la main |
+| `AERODATABOX_API_URL` | facultatif : `https://prod.api.market/api/v1/aedbx/aerodatabox` pour une clé API.market. Défaut : `https://aerodatabox.p.rapidapi.com` (RapidAPI) |
 | `COMPANY_*`, `OM_LEGAL_REF`, `BC_LEGAL_REF` | si différent des valeurs par défaut (voir `.env.example`) |
 
 ### Microsoft 365 / Exchange Online (`SMTP_AUTH_METHOD=oauth2_o365`)
@@ -700,6 +754,7 @@ app/
                        ordre de passage le plus court (Plan de Ramassage)
   places.py            adresses prédéfinies : nom de lieu -> coordonnées
                        GPS ou adresse (pour routing.py et le navigateur)
+  flights.py           recherche d'un vol par numéro et date (AeroDataBox)
   utils.py             formats de date/heure en français
   routes/              blueprints Flask
   templates/           pages Jinja2 (interface web)

@@ -64,6 +64,17 @@
     vertical-align: middle;
   }
   table.legs td.leg-single { vertical-align: middle; }
+  /* Vol des voyageurs, juste au-dessus des remarques : un bandeau sur le
+     modèle de celui du chauffeur, en plus discret, filet rouge à gauche.
+     table-cell plutôt que flex, comme la ligne « Mission ». */
+  .flight-band {
+    display: table; width: 100%; margin-top: 4mm;
+    border: 0.6pt solid #999; border-left: 2.5pt solid #d32f2f; border-radius: 2pt;
+    padding: 2.2mm 3mm; font-size: 10.5pt;
+  }
+  .flight-band .cell { display: table-cell; vertical-align: middle; }
+  .flight-band .cell.right { text-align: right; }
+  .flight-band strong { font-size: 11.5pt; }
   .remarks { margin-top: 4mm; }
   .remarks .box {
     border: 0.6pt solid #999; min-height: 16mm; padding: 2.5mm; font-size: 9.7pt;
@@ -127,6 +138,13 @@
       {% endfor %}
     </tbody>
   </table>
+
+  {% if flight_number or flight_time %}
+  <div class="flight-band">
+    <div class="cell">Vol : <strong>{{ flight_number or '—' }}</strong></div>
+    <div class="cell right">Heure du vol : <strong>{{ flight_time or '—' }}</strong></div>
+  </div>
+  {% endif %}
 
   <div class="remarks">
     <div class="section-label">Remarques :</div>

@@ -15,6 +15,7 @@ from app.pdf_service import (
 )
 from app.email_service import (send_mission_email, send_bulk_email,
                                send_followup_email, EmailError)
+from app.flights import FlightLookupError, lookup_flight
 from app.places import (find_place, mission_points, mission_points_for_page,
                         parse_coordinates, place_key, places_for_page, stop_parts)
 from app.routing import (estimate_route, format_duration, add_minutes,
@@ -26,8 +27,8 @@ from app.utils import (
     DEFAULT_PARTNER_EMAIL_BODY, DEFAULT_PARTNER_EMAIL_SUBJECT, LEG_ARROW, _fold,
     balance_passenger_counts, day_label, fmt_date_full, fmt_date_long, fmt_date_short,
     fmt_hours_minutes, fmt_time, is_depot, is_valid_time, legs_distance_summary,
-    legs_time_summary, normalize_time, now_paris, parse_iso_date, service_time_range,
-    shuttle_number, split_address_city, split_emails,
+    legs_time_summary, normalize_flight_number, normalize_time, now_paris, parse_iso_date,
+    service_time_range, shuttle_number, split_address_city, split_emails,
 )
 
 bp = Blueprint("missions", __name__, url_prefix="/missions")
@@ -172,6 +173,10 @@ def _mission_form_to_data(form):
         # du formulaire (mission_form.js:initPriceVisibility), pour que le
         # réglage soit le même qu'au bouton de la fiche.
         "price_hidden": form.get("price_hidden") == "1",
+        # Vol : numéro en majuscules, heure ramenée à HH:MM comme celles des
+        # trajets (le champ est libre : « 14h30 » est accepté).
+        "flight_number": normalize_flight_number(form.get("flight_number")) or None,
+        "flight_time": normalize_time(form.get("flight_time", "").strip()) or None,
         "status": form.get("status") or "brouillon",
         "om_template_id": int(form["om_template_id"]) if form.get("om_template_id") else None,
         "bc_template_id": int(form["bc_template_id"]) if form.get("bc_template_id") else None,
@@ -378,7 +383,7 @@ def _blank_mission(stops=None):
         "status": "brouillon", "motif": "Transport Occasionnel",
         "driver_id": None, "client_id": None, "om_template_id": None, "bc_template_id": None,
         "mission_date": "", "mission_name": "", "emission_date": now_paris().date().isoformat(),
-        "shuttle_label": "", "price": "", "remarks": "",
+        "shuttle_label": "", "price": "", "remarks": "", "flight_number": "", "flight_time": "",
         "bc_client_name": "", "bc_client_address": "", "bc_client_postal_code": "",
         "bc_client_city": "", "bc_client_phone": "",
         "legs": [], "stops": stops or [],
@@ -631,6 +636,8 @@ def detail_mission(mission_id):
     # missions.estimer-duree n'est pas dans auth.DRIVER_ENDPOINTS) — le
     # chauffeur, lui, reçoit l'itinéraire par email.
     itinerary_url = None
+    vehicles = _mission_vehicles(mission)
+    quick_edit = {}
     if is_admin():
         # Arrêts posés sur la carte : leur point remplace le libellé.
         points = mission_points(mission["stops"], mission["legs"])
@@ -638,7 +645,12 @@ def detail_mission(mission_id):
             leg["route_from"], leg["route_to"] = leg_places(leg) or (None, None)
             leg["maps_url"] = build_leg_maps_url(leg, points)
         itinerary_url = build_mission_itinerary_url(mission["legs"], points)
+        # Fenêtres « Changer de chauffeur » / « Changer de véhicule ».
+        quick_edit = {"drivers": _driver_choices(mission),
+                      "vehicles": _vehicle_choices(vehicles),
+                      "flight_role": _flight_role(mission["stops"])}
     return render_template("missions/detail.html", mission=mission, emails=emails,
+                            mission_vehicles=vehicles, quick_edit=quick_edit,
                             positions=ATTACHMENT_POSITIONS,
                             billing_summary=_billing_summary(mission),
                             legs_summary=legs_time_summary(mission["legs"]),
@@ -650,6 +662,133 @@ def detail_mission(mission_id):
                             places=places_for_page() if is_admin() else [],
                             stop_points=mission_points_for_page(mission["stops"], mission["legs"]) if is_admin() else [],
                             linked_missions=linked, embed=embed)
+
+
+def _mission_vehicles(mission):
+    """Véhicules qui roulent sur les trajets d'une mission, dans l'ordre de
+    leur première apparition : plaque, nom, nombre de trajets et plage
+    horaire. Une mission peut en compter plusieurs (changement de véhicule
+    en route) : chacun a sa ligne dans la fenêtre « Changer de véhicule ».
+    Pauses et relais n'ont pas de véhicule."""
+    found = {}
+    for leg in mission.get("legs") or []:
+        vehicle_id = leg.get("vehicle_id")
+        if not vehicle_id or leg.get("is_relay"):
+            continue
+        entry = found.setdefault(vehicle_id, {
+            "id": vehicle_id, "plate": leg.get("vehicle_plate") or "?",
+            "name": leg.get("vehicle_name") or "", "legs": 0, "start": None, "end": None,
+        })
+        entry["legs"] += 1
+        start, end = normalize_time(leg.get("start_time")), normalize_time(leg.get("end_time"))
+        if entry["start"] is None and is_valid_time(start):
+            entry["start"] = start
+        if is_valid_time(end):
+            entry["end"] = end
+    return list(found.values())
+
+
+def _driver_choices(mission):
+    """Chauffeurs proposés par la fenêtre « Changer de chauffeur » : les
+    mêmes que le formulaire (fiches actives), plus le chauffeur actuel s'il
+    ne l'est plus — la liste doit pouvoir le montrer sélectionné."""
+    drivers = repo.list_drivers(include_inactive=False)
+    if mission.get("driver") and all(d["id"] != mission["driver_id"] for d in drivers):
+        drivers.append(mission["driver"])
+    return drivers
+
+
+def _vehicle_choices(mission_vehicles):
+    """Véhicules proposés pour en remplacer un : les véhicules actifs, plus
+    ceux de la mission qui ne le sont plus (pour qu'ils restent affichés)."""
+    vehicles = repo.list_vehicles(include_inactive=False)
+    known = {v["id"] for v in vehicles}
+    for v in mission_vehicles:
+        if v["id"] not in known:
+            vehicles.append({"id": v["id"], "plate": v["plate"], "name": v["name"]})
+    return vehicles
+
+
+def _flight_role(stops):
+    """Quelle heure du vol compte pour la mission : « arrival » quand les
+    voyageurs sont pris en charge à l'aéroport (premier arrêt), « departure »
+    quand ils y sont déposés (dernier arrêt), '' si aucun des deux n'est un
+    aéroport. Même lecture que le formulaire (flight_lookup.js)."""
+    if stops and repo.stop_is_airport(stops[0]):
+        return "arrival"
+    if stops and repo.stop_is_airport(stops[-1]):
+        return "departure"
+    return ""
+
+
+@bp.route("/<int:mission_id>/chauffeur", methods=["POST"])
+def change_driver(mission_id):
+    """Fenêtre « Changer de chauffeur » de la fiche : la mission passe à un
+    autre chauffeur, sans repasser par le formulaire. L'ordre de mission
+    déjà envoyé ne vaut plus (voir repo.set_mission_driver)."""
+    mission = repo.get_mission(mission_id)
+    if not mission:
+        abort(404)
+    retour = redirect(_detail_url(mission_id))
+    driver_id = request.form.get("driver_id", type=int)
+    driver = repo.get_driver(driver_id) if driver_id else None
+    # Mêmes chauffeurs que la liste de la fenêtre : une fiche active, ou
+    # celui qui a déjà la mission.
+    if not driver or not (driver.get("active") or driver_id == mission["driver_id"]):
+        flash("Choisissez un chauffeur dans la liste.", "error")
+        return retour
+    if repo.set_mission_driver(mission_id, driver_id) is None:
+        flash("Chauffeur inchangé.", "success")
+        return retour
+    old = mission["driver"]
+    message = (f"Mission confiée à {driver['last_name']} {driver['first_name']} "
+               f"(à la place de {old['last_name']} {old['first_name']}).")
+    if mission.get("sent_driver_at") or mission.get("sent_randstad_at"):
+        message += " L'ordre de mission déjà envoyé ne vaut plus : pensez à le renvoyer."
+    flash(message, "success")
+    return retour
+
+
+@bp.route("/<int:mission_id>/vehicules", methods=["POST"])
+def change_vehicles(mission_id):
+    """Fenêtre « Changer de véhicule » de la fiche : une ligne par véhicule
+    de la mission (vehicle_from[] / vehicle_to[]), chacun remplacé sur tous
+    les trajets où il roule."""
+    mission = repo.get_mission(mission_id)
+    if not mission:
+        abort(404)
+    current = {v["id"] for v in _mission_vehicles(mission)}
+    plates = {v["id"]: v["plate"] for v in repo.list_vehicles()}
+    replacements = {}
+    for old, new in zip(request.form.getlist("vehicle_from[]"), request.form.getlist("vehicle_to[]")):
+        if old.isdigit() and new.isdigit() and int(old) in current and int(new) in plates:
+            if int(old) != int(new):
+                replacements[int(old)] = int(new)
+    changed = repo.replace_mission_vehicles(mission_id, replacements) if replacements else 0
+    if not changed:
+        flash("Aucun véhicule changé.", "success")
+        return redirect(_detail_url(mission_id))
+    details = ", ".join(f"{plates.get(old, '?')} → {plates.get(new, '?')}"
+                        for old, new in replacements.items())
+    message = f"Véhicule changé ({details}) sur {changed} trajet{'s' if changed > 1 else ''}."
+    if mission.get("sent_driver_at"):
+        message += " L'ordre de mission était déjà parti chez le chauffeur : pensez à le renvoyer."
+    flash(message, "success")
+    return redirect(_detail_url(mission_id))
+
+
+@bp.route("/vol")
+def flight_lookup():
+    """Recherche d'un vol (« ✈ Rechercher » du formulaire, « ✈ Vérifier » de
+    la fiche), en JSON : les vols trouvés pour ce numéro à cette date, et
+    l'heure proposée — l'arrivée ou le départ selon `role` (voir
+    _flight_role). La clé AeroDataBox reste côté serveur."""
+    try:
+        result = lookup_flight(request.args.get("number"), request.args.get("date"),
+                               role=request.args.get("role") or "")
+    except FlightLookupError as e:
+        return jsonify({"ok": False, "error": str(e)}), e.status
+    return jsonify({"ok": True, **result})
 
 
 def _detail_url(mission_id, anchor=""):

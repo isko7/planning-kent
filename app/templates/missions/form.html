@@ -57,6 +57,29 @@
             <option value="envoyé" {{ 'selected' if mission.status == 'envoyé' }}>Envoyé</option>
           </select>
         </div>
+        {# Vol des voyageurs : imprimé sur l'OM au-dessus des remarques et
+           repris par le planning. « ✈ Rechercher » demande l'heure du vol à
+           AeroDataBox, côté serveur (flight_lookup.js, routes missions.vol) :
+           le résultat s'affiche sous le champ, l'heure proposée remplit
+           « Heure du vol » et l'autre reste à un clic. #}
+        <div class="field">
+          <label for="flight-number">Numéro de vol</label>
+          <div class="flight-field">
+            <input type="text" name="flight_number" id="flight-number" value="{{ mission.flight_number or '' }}"
+                   placeholder="ex. AF 1234" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn btn--secondary btn--sm" id="flight-lookup"
+                    data-url="{{ url_for('missions.flight_lookup') }}"
+                    title="Chercher l'heure de ce vol à la date de la mission">✈ Rechercher</button>
+          </div>
+          <div class="flight-result" id="flight-lookup-result" aria-live="polite"></div>
+        </div>
+        <div class="field">
+          <label for="flight-time">Heure du vol</label>
+          <input type="text" name="flight_time" id="flight-time" value="{{ mission.flight_time or '' }}"
+                 placeholder="14:30" data-time autocomplete="off">
+          <div class="hint">Arrivée du vol pour une prise en charge à l'aéroport, départ pour une dépose.
+            Imprimés sur l'OM, au-dessus des remarques.</div>
+        </div>
       </div>
       <div class="field">
         <label>Remarques (affichées sur l'OM)</label>
@@ -498,6 +521,9 @@
      routing.build_maps_url, qui les calcule au rendu de la fiche). #}
   <script src="{{ url_for('static', filename='js/maps_links.js') }}"></script>
   <script src="{{ url_for('static', filename='js/mission_form.js') }}"></script>
+  {# Après mission_form.js : il reprend sa détection des aéroports
+     (isAirportStop) pour savoir s'il faut l'heure d'arrivée ou de départ. #}
+  <script src="{{ url_for('static', filename='js/flight_lookup.js') }}"></script>
   <script src="{{ url_for('static', filename='js/leg_places.js') }}"></script>
   <script src="{{ url_for('static', filename='js/stops_ocr.js') }}"></script>
 {% endblock %}

@@ -20,6 +20,8 @@ DEMO_MISSION = {
     "remarks": "Exemple de remarque.",
     "price": "480 €",
     "show_price": True,
+    "flight_number": "AF 1234",
+    "flight_time": "13:00",
     "legs": [
         {"start_time": "11:00", "end_time": "11:00", "vehicle_plate": "FK-066-ME",
          "label": "Prise de service - Dépôt KENT", "is_checkpoint": True},

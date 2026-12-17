@@ -1,0 +1,88 @@
+{# Légende, navigation de semaine et filtres, partagés par le Planning et le
+   Planning v2 : `endpoint` est la vue où mènent les flèches et le filtre,
+   chacune restant sur sa présentation. #}
+
+{% macro legend(drivers, own_only) %}
+  {% if drivers and not own_only %}
+  <div class="planning-legend">
+    {% for d in drivers if d.active %}
+    <span class="planning-legend__item"><span class="dot" style="background:{{ d | driver_color }};"></span>{{ d.last_name }} {{ d.first_name }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endmacro %}
+
+{# Les deux flèches servent deux fois : en haut, de part et d'autre de la
+   barre de filtres (sur téléphone, côte à côte sous les filtres), et en bas
+   du calendrier. `rel` n'est posé que sur le premier exemplaire : un
+   document n'a qu'une page précédente et qu'une page suivante. #}
+{% macro week_prev(endpoint, prev_date, driver_id, rel='') %}
+  <a class="week-nav week-nav--prev"
+     href="{{ url_for(endpoint, date=prev_date, driver_id=driver_id) }}"
+     title="Semaine précédente"{% if rel %} rel="{{ rel }}"{% endif %}>
+    <span class="week-nav__arrow" aria-hidden="true">←</span>
+    {# L'espace avant le second mot compte : le CSS empile les deux mots,
+       l'espace tombe alors en fin de ligne et ne se voit pas. #}
+    <span class="week-nav__label">Semaine <span class="week-nav__when">précédente</span></span>
+  </a>
+{% endmacro %}
+
+{% macro week_next(endpoint, next_date, driver_id, rel='') %}
+  <a class="week-nav week-nav--next"
+     href="{{ url_for(endpoint, date=next_date, driver_id=driver_id) }}"
+     title="Semaine suivante"{% if rel %} rel="{{ rel }}"{% endif %}>
+    <span class="week-nav__arrow" aria-hidden="true">→</span>
+    <span class="week-nav__label">Semaine <span class="week-nav__when">suivante</span></span>
+  </a>
+{% endmacro %}
+
+{% macro week_nav_row(endpoint, prev_date, next_date, monday, filters, drivers, own_only) %}
+  <div class="week-nav-row">
+    {{ week_prev(endpoint, prev_date, filters.driver_id, 'prev') }}
+
+  {# Replié par défaut : la semaine affichée se choisit aux flèches, le
+     filtre chauffeur ne sert qu'à l'occasion. Ouvert d'office tant qu'un
+     filtre est actif, pour qu'il ne s'oublie pas. #}
+  <details class="filter-panel"{{ ' open' if filters.driver_id }}>
+    <summary class="btn btn--secondary">
+      <span aria-hidden="true">🔎</span> Filtres
+      {%- if filters.driver_id %}<span class="filter-panel__on">1 actif</span>{% endif %}
+    </summary>
+  <form method="get" action="{{ url_for(endpoint) }}" class="card filter-bar"
+        style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end;">
+    {% if not own_only %}
+    <div class="field" style="margin:0; min-width:180px;">
+      <label>Chauffeur</label>
+      <select name="driver_id">
+        <option value="">Tous</option>
+        {% for d in drivers %}
+        <option value="{{ d.id }}" {{ 'selected' if filters.driver_id == d.id }}>{{ d.last_name }} {{ d.first_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="field" style="margin:0;">
+      <label>Semaine du</label>
+      <input type="date" name="date" value="{{ monday }}">
+    </div>
+    <button type="submit" class="btn btn--secondary">Afficher</button>
+    <a href="{{ url_for(endpoint, driver_id=filters.driver_id) }}" class="btn btn--secondary">Aujourd'hui</a>
+    {% if filters.driver_id %}
+    <a href="{{ url_for(endpoint, date=monday) }}" class="btn btn--ghost">Retirer le filtre</a>
+    {% endif %}
+  </form>
+  </details>
+
+    {{ week_next(endpoint, next_date, filters.driver_id, 'next') }}
+  </div>
+{% endmacro %}
+
+{# Rappel des flèches sous le calendrier : sur téléphone, la page est longue
+   et remonter en haut pour changer de semaine est pénible. Masqué sur écran
+   large, où celles du haut restent visibles. #}
+{% macro week_nav_bottom(endpoint, prev_date, next_date, filters) %}
+  <div class="week-nav-row week-nav-row--bottom">
+    {{ week_prev(endpoint, prev_date, filters.driver_id) }}
+    {{ week_next(endpoint, next_date, filters.driver_id) }}
+  </div>
+{% endmacro %}

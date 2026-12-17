@@ -124,6 +124,12 @@ SCHEMA_STATEMENTS = [
         -- administrateurs) : retire le prix du PDF, et des ecrans pour les
         -- non-administrateurs. 0 = prix visible.
         price_hidden TINYINT(1) NOT NULL DEFAULT 0,
+        -- Vol des voyageurs (prise en charge ou dépose à l'aéroport) : numéro
+        -- tel que saisi, en majuscules (« AF 1234 »), et heure HH:MM — celle
+        -- de l'arrivée ou du départ, selon le sens. Imprimés sur l'OM,
+        -- au-dessus des remarques, et repris par le planning.
+        flight_number VARCHAR(40) NULL,
+        flight_time VARCHAR(10) NULL,
         status VARCHAR(30) NOT NULL DEFAULT 'brouillon',
         om_template_id INT NULL,
         bc_template_id INT NULL,
@@ -356,6 +362,8 @@ MIGRATIONS = [
     "ALTER TABLE mission_legs ADD COLUMN to_latitude DOUBLE NULL",
     "ALTER TABLE mission_legs ADD COLUMN to_longitude DOUBLE NULL",
     "ALTER TABLE crew ADD COLUMN pickup_plan_only TINYINT(1) NOT NULL DEFAULT 0",
+    "ALTER TABLE missions ADD COLUMN flight_number VARCHAR(40) NULL",
+    "ALTER TABLE missions ADD COLUMN flight_time VARCHAR(10) NULL",
 ]
 
 # Elargissements de colonnes existantes. Contrairement aux ALTER ... ADD

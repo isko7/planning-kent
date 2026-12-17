@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Planning v2{% endblock %}
+{# Toute la largeur de l'écran : c'est elle qui donne leur place aux heures. #}
+{% block container_class %}container--wide container--full{% endblock %}
+{% block content %}
+  {# Œil de chaque mission : aperçu du PDF dans le panneau flottant. #}
+  {% include "missions/_pdf_tools.html" %}
+  {% from "planning/_week_nav.html" import legend, week_nav_row, week_nav_bottom %}
+  <div class="page-head">
+    <div>
+      <h1>Planning <span class="pv2-badge">v2 · à l'essai</span></h1>
+      <div class="week-title">Semaine {{ week_number }} — du {{ monday | fmt_week_range }}</div>
+    </div>
+    <div class="page-head__actions">
+      <a class="btn btn--secondary" href="{{ url_for('planning.calendar_view', date=monday, driver_id=filters.driver_id) }}"
+         title="Revenir au planning habituel, même semaine">← Planning habituel</a>
+    </div>
+  </div>
+
+  {{ legend(drivers, own_only) }}
+  {{ week_nav_row('planning.calendar_v2', prev_date, next_date, monday, filters, drivers, own_only) }}
+
+  {# Un jour par ligne, les heures de 00h à 24h en colonnes. Chaque ligne est
+     une grille CSS d'une colonne par minute : une mission y occupe les
+     colonnes de son début à sa fin, sur la sous-ligne calculée par le
+     serveur (planning._timeline_rows) — rien n'est placé en JavaScript.
+     Une mission courte est élargie pour rester lisible ; la partie ajoutée
+     est hachurée. #}
+  <div class="pv2-scroll" id="pv2-scroll" data-first-minute="{{ first_minute }}">
+  <div class="pv2">
+    <div class="pv2__head" aria-hidden="true">
+      <div class="pv2__corner"></div>
+      <div class="pv2__hours">
+        {% for h in range(24) %}<span style="left:{{ (h * 100 / 24) | round(4) }}%">{{ '%02dh' % h }}</span>{% endfor %}
+      </div>
+    </div>
+
+    {% for row in rows %}
+    {% set is_today = row.date == now_date %}
+    <section class="pv2__day{{ ' is-today' if is_today }}{{ ' is-weekend' if loop.index > 5 }}"
+             aria-label="{{ row.date | fmt_day_header }}">
+      <div class="pv2__daylabel">
+        <span class="pv2__dow">{{ row.date | day_label }}</span>
+        <span class="pv2__dom">{{ row.date | fmt_day_header | replace(row.date | day_label ~ ' ', '') }}</span>
+        {# La suite d'une mission de la veille ne compte pas, mais un jour qui
+           n'a qu'elle n'est pas pour autant « sans mission ». #}
+        {% if row.count or not row.events %}
+        <span class="pv2__count">{{ row.count ~ (' mission' if row.count == 1 else ' missions') if row.count else 'Aucune mission' }}</span>
+        {% endif %}
+      </div>
+      <div class="pv2__track">
+        <div class="pv2__lanes" style="grid-template-rows: repeat({{ row.lanes }}, minmax(46px, auto));">
+          {% for ev in row.events %}
+          {% set lines = [ev.title, ev.driver_label, ev.vehicle, ('Vol ' ~ ev.flight) if ev.flight else '', ev.pickup_dropoff] %}
+          <div class="pv2-event{{ ' pv2-event--allday' if ev.all_day }}{{ ' pv2-event--short' if ev.short }}{{ ' pv2-event--continues' if ev.continues_next_day }}{{ ' pv2-event--continued' if ev.continued_from_previous_day }}"
+               style="grid-column: {{ ev.col_start }} / {{ ev.col_end }}; grid-row: {{ ev.lane + 1 }}; --chip-color: {{ ev.color }};{{ ' --real: %s%%;' % ev.real_pct if ev.short }}"
+               title="{{ lines | select | join(' — ') }}">
+            <a class="pv2-event__open" href="{{ ev.url }}">
+              <span class="pv2-event__time">
+                {%- if ev.all_day -%}
+                  Sans horaire
+                {%- elif ev.continued_from_previous_day -%}
+                  veille {{ ev.start_time | fmt_time }} → {{ ev.end_time | fmt_time }}
+                {%- elif ev.continues_next_day -%}
+                  {{ ev.start_time | fmt_time }} → {{ ev.end_time | fmt_time }} (+1j)
+                {%- else -%}
+                  {{ ev.start_time | fmt_time }}–{{ ev.end_time | fmt_time }}
+                {%- endif -%}
+                {%- if ev.amplitude %} <small>· {{ ev.amplitude }}</small>{% endif -%}
+              </span>
+              <span class="pv2-event__title">{{ ev.title }}</span>
+              <span class="pv2-event__meta">{{ ev.driver_label }}{{ ' · ' ~ ev.vehicle if ev.vehicle }}</span>
+              {% if ev.flight %}<span class="pv2-event__line">✈ {{ ev.flight }}</span>{% endif %}
+              {% if ev.pickup_dropoff %}<span class="pv2-event__line">{{ ev.pickup_dropoff }}</span>{% endif %}
+            </a>
+            <a class="planning-eye" href="{{ ev.pdf_url }}" target="_blank" rel="noopener"
+               data-pdf-preview data-pdf-title="Aperçu PDF — {{ ev.title }}"
+               title="Aperçu du PDF" aria-label="Aperçu du PDF de {{ ev.title }}">
+              <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none"
+                   stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/>
+              </svg>
+            </a>
+          </div>
+          {% endfor %}
+        </div>
+        {% if is_today %}
+        <div class="pv2__now" style="left: {{ now_pct }}%;" title="Maintenant"></div>
+        {% endif %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  </div>
+
+  {{ week_nav_bottom('planning.calendar_v2', prev_date, next_date, filters) }}
+
+  {# Seul script de la page : quand la frise est plus large que l'écran
+     (téléphone), elle s'ouvre une heure avant la première mission de la
+     semaine. Sans lui, elle s'ouvre sur minuit. #}
+  <script>
+    (function () {
+      var scroller = document.getElementById("pv2-scroll");
+      var track = scroller && scroller.querySelector(".pv2__track");
+      if (!track || scroller.scrollWidth <= scroller.clientWidth) return;
+      var minute = Math.max(0, Number(scroller.dataset.firstMinute || 0) - 60);
+      scroller.scrollLeft = track.getBoundingClientRect().width * minute / 1440;
+    })();
+  </script>
+{% endblock %}

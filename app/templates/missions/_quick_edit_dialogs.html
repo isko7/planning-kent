@@ -1,0 +1,73 @@
+{# Fenêtres de la fiche d'un ordre de mission pour changer, sans passer par
+   le formulaire, le chauffeur ou les véhicules. Ouvertes par les boutons
+   `data-dialog-open` de la fiche (static/js/quick_edit.js) ; chacune
+   s'enregistre aussitôt et revient sur la fiche — dans le panneau flottant
+   si elle y était ouverte (embed). #}
+{% macro quick_edit_dialogs(mission, mission_vehicles, choices, embed=False) %}
+{% set sent = mission.sent_driver_at or mission.sent_randstad_at %}
+<dialog class="quick-dialog" id="driver-dialog" aria-labelledby="driver-dialog-title">
+  <form method="post" class="quick-dialog__form"
+        action="{{ url_for('missions.change_driver', mission_id=mission.id, embed=1 if embed else none) }}">
+    <h2 id="driver-dialog-title">Changer de chauffeur</h2>
+    <p class="hint">
+      Mission confiée aujourd'hui à <strong>{{ mission.driver.last_name }} {{ mission.driver.first_name }}</strong>.
+      {% if sent %}L'ordre de mission déjà envoyé ne vaudra plus : il sera à renvoyer au nouveau chauffeur.{% endif %}
+    </p>
+    <div class="field">
+      <label for="driver-dialog-select">Nouveau chauffeur</label>
+      <select name="driver_id" id="driver-dialog-select" required>
+        {% for d in choices.drivers %}
+        <option value="{{ d.id }}" {{ 'selected' if d.id == mission.driver_id }}>{{ d.last_name }} {{ d.first_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="btn-row">
+      <button type="button" class="btn btn--ghost" data-dialog-close>Annuler</button>
+      <button type="submit" class="btn btn--primary">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+
+{% if mission_vehicles %}
+<dialog class="quick-dialog quick-dialog--wide" id="vehicles-dialog" aria-labelledby="vehicles-dialog-title">
+  <form method="post" class="quick-dialog__form"
+        action="{{ url_for('missions.change_vehicles', mission_id=mission.id, embed=1 if embed else none) }}">
+    <h2 id="vehicles-dialog-title">Changer de véhicule</h2>
+    <p class="hint">
+      {% if mission_vehicles | length > 1 %}La mission roule avec {{ mission_vehicles | length }} véhicules : chacun
+      se remplace séparément, sur tous les trajets où il roule.{% else %}Le véhicule choisi remplace celui-ci sur
+      tous ses trajets.{% endif %} Pauses et relais ne sont pas touchés ; pour un trajet seul, passez par
+      « Modifier ».
+    </p>
+    <div class="vehicle-swaps">
+      {% for v in mission_vehicles %}
+      <div class="vehicle-swap">
+        <div class="vehicle-swap__from">
+          <strong>{{ v.plate }}</strong>{{ ' — ' ~ v.name if v.name }}
+          <span class="vehicle-swap__legs">
+            {{ v.legs }} trajet{{ 's' if v.legs > 1 }}
+            {%- if v.start and v.end %} · {{ v.start | fmt_time }} → {{ v.end | fmt_time }}{% endif %}
+          </span>
+        </div>
+        <span class="vehicle-swap__arrow" aria-hidden="true">→</span>
+        <input type="hidden" name="vehicle_from[]" value="{{ v.id }}">
+        <select name="vehicle_to[]" aria-label="Remplacer {{ v.plate }} par">
+          {% for c in choices.vehicles %}
+          <option value="{{ c.id }}" {{ 'selected' if c.id == v.id }}>{{ c.plate }}{{ ' — ' ~ c.name if c.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endfor %}
+    </div>
+    {% if mission.sent_driver_at %}
+    <p class="hint">L'ordre de mission est déjà parti chez le chauffeur : pensez à le renvoyer après le changement.</p>
+    {% endif %}
+    <div class="btn-row">
+      <button type="button" class="btn btn--ghost" data-dialog-close>Annuler</button>
+      <button type="submit" class="btn btn--primary">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+<script src="{{ url_for('static', filename='js/quick_edit.js') }}"></script>
+{% endmacro %}

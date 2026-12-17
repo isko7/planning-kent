@@ -32,7 +32,8 @@ from app.config import (
     COMPANY, OM_LEGAL_REF, BC_LEGAL_REF, BASE_DIR,
     PDF_ENGINE, WKHTMLTOPDF_BIN, PDF_RENDER_URL, PDF_RENDER_SECRET,
 )
-from app.utils import fmt_time, fmt_date_short, fmt_date_long, day_label, shuttle_number, is_depot
+from app.utils import (day_label, flight_label, fmt_date_long, fmt_date_short, fmt_time, is_depot,
+                       shuttle_number)
 
 LOGO_PATH = BASE_DIR / "app" / "static" / "img" / "logo.png"
 _logo_b64_cache = None
@@ -239,7 +240,26 @@ def build_om_context(mission):
         "mission_date_label": fmt_date_long(mission["mission_date"]),
         "legs": legs,
         "remarks": mission.get("remarks") or "",
+        # Vol des voyageurs, au-dessus des remarques (gabarit livré). Le
+        # libellé d'un bloc (« AF 1234 - 14h30 ») sert au repli d'un gabarit
+        # qui ne connaît pas ces variables (voir _om_context).
+        "flight_number": mission.get("flight_number") or "",
+        "flight_time": fmt_time(mission.get("flight_time") or ""),
+        "flight_label": flight_label(mission.get("flight_number"), mission.get("flight_time")),
     }
+
+
+def _om_context(template_html, mission):
+    """Contexte de l'OM pour ce gabarit-là. Les gabarits vivent en base : un
+    gabarit enregistré avant les champs de vol — gabarit standard pas encore
+    rafraîchi (écran Templates), copie personnalisée — n'en dit rien, et le
+    vol disparaîtrait du PDF. Il est alors écrit en tête des remarques, qui
+    figurent dans tous les gabarits."""
+    context = build_om_context(mission)
+    if context["flight_label"] and "flight_" not in template_html:
+        label = f"Vol : {context['flight_label']}"
+        context["remarks"] = f"{label}\n{context['remarks']}" if context["remarks"] else label
+    return context
 
 
 def _bc_client(mission):
@@ -360,7 +380,8 @@ def generate_mission_pdf(mission_id: int):
     if not om_template or not bc_template:
         raise PdfGenerationError("Aucun template actif pour l'OM ou le BC (voir Réglages > Templates)")
 
-    om_pdf = render_template_string(om_template["definition_html"], build_om_context(mission))
+    om_pdf = render_template_string(om_template["definition_html"],
+                                    _om_context(om_template["definition_html"], mission))
     bc_pdf = render_template_string(bc_template["definition_html"], build_bc_context(mission))
 
     writer = PdfWriter()

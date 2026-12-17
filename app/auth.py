@@ -67,6 +67,7 @@ PUBLIC_BLUEPRINTS = {"admin"}
 DRIVER_ENDPOINTS = {
     "index",
     "planning.calendar_view",
+    "planning.calendar_v2",
     "missions.list_missions_view",
     "missions.detail_mission",
     "missions.mission_pdf",
