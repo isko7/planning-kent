@@ -272,7 +272,10 @@ def lookup_flight(number_text, date_text, direction=""):
 
     row = _call("flight", **query)
     if not isinstance(row, dict) or not (row.get("dep_iata") or row.get("arr_iata")):
-        raise FlightLookupError(f"Aucun vol {_spaced(code)} trouvé : vérifiez le numéro.", 404)
+        # AirLabs ne renvoie ici qu'un vol en cours, tout juste posé ou prévu
+        # dans les prochaines heures : pour un vol d'un autre jour, la base
+        # des vols réguliers.
+        return _lookup_regular(query, code, day, direction)
     flight = _flight(row)
     side = _paris_side(flight, direction)
     when = flight[side]["date"]
@@ -298,11 +301,30 @@ def _fr_date(iso):
     return d.strftime("%d/%m") if d else iso
 
 
+def _routes_query(query):
+    """Paramètres de la base des routes pour ce numéro : elle demande la
+    compagnie en plus du numéro (« airline_iata=AF&flight_iata=AF1234 »)."""
+    key, code = next(iter(query.items()))
+    parts = split_flight_number(code)
+    airline = parts[0] if parts else code[:2]
+    return {**query, ("airline_icao" if key == "flight_icao" else "airline_iata"): airline}
+
+
+def _regular_note(days, day):
+    """Remarque sur un horaire habituel : les jours de vol, ou l'alerte si le
+    vol ne vole pas d'habitude le jour de la mission."""
+    weekday = WEEKDAYS[day.weekday()]
+    if days and weekday not in days:
+        return (f"Attention : ce vol ne vole pas d'habitude le {WEEKDAY_NAMES[weekday]} "
+                f"(jours : {_days_text(days)}).")
+    return "Horaire habituel du vol" + (f" ({_days_text(days)})" if days else "") + "."
+
+
 def _regular_flight(query, flight, day):
     """Horaire habituel du vol d'après la base des routes (heures et jours
     de vol : formule payante). None si elle ne les donne pas."""
     try:
-        rows = _call("routes", **query) or []
+        rows = _call("routes", **_routes_query(query)) or []
     except FlightLookupError:
         return None
     for row in rows if isinstance(rows, list) else []:
@@ -311,14 +333,65 @@ def _regular_flight(query, flight, day):
         if row.get("dep_iata") != flight["departure"]["airport"] or row.get("arr_iata") != flight["arrival"]["airport"]:
             continue
         regular = _flight({**row, "airline_name": flight["airline"]})
-        weekday = WEEKDAYS[day.weekday()]
-        if regular["days"] and weekday not in regular["days"]:
-            note = (f"Attention : ce vol ne vole pas d'habitude le {WEEKDAY_NAMES[weekday]} "
-                    f"(jours : {_days_text(regular['days'])}).")
-        else:
-            note = "Horaire habituel du vol" + (f" ({_days_text(regular['days'])})" if regular["days"] else "") + "."
-        return regular, note
+        return regular, _regular_note(regular["days"], day)
     return None
+
+
+def _lookup_regular(query, code, day, direction):
+    """Vol qu'AirLabs ne voit ni en cours, ni tout juste posé, ni prévu dans
+    les prochaines heures : ce qu'en dit la base des vols réguliers. Avec
+    une formule payante, le trajet, l'horaire habituel et les jours de vol ;
+    avec la gratuite, au mieux le trajet. Lève FlightLookupError avec la
+    raison quand elle n'en dit rien d'utile."""
+    number = _spaced(code)
+    try:
+        rows = _call("routes", **_routes_query(query)) or []
+    except FlightLookupError as e:
+        if e.status == 503:  # quota atteint : le dire tel quel
+            raise
+        rows = None
+    if rows is None:
+        raise FlightLookupError(
+            f"AirLabs ne voit aucun vol {number} en cours, tout juste posé ou prévu dans les prochaines "
+            "heures : vérifiez le numéro, ou saisissez l'heure et la ville à la main.", 404)
+    rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    if not rows:
+        raise FlightLookupError(
+            f"AirLabs ne connaît pas le vol {number} : vérifiez le numéro. Pour un vol en partage de code, "
+            "essayez le numéro de la compagnie qui l'opère.", 404)
+    legs = [r for r in rows if r.get("dep_iata") and r.get("arr_iata")]
+    if not legs:
+        # Formule gratuite : la base des routes ne donne que les numéros.
+        raise FlightLookupError(
+            f"AirLabs connaît le vol {number}, mais n'en voit aucun en cours, tout juste posé ou prévu dans "
+            "les prochaines heures, et sa formule gratuite ne donne pas l'horaire des autres jours : "
+            "saisissez l'heure et la ville à la main.", 404)
+
+    # Le tronçon qui touche Paris du côté voulu ; parmi eux, celui qui a un
+    # horaire et vole le jour de la mission.
+    weekday = WEEKDAYS[day.weekday()]
+
+    def touches_paris(r):
+        if direction == FLIGHT_ARRIVAL:
+            return r["arr_iata"] in PARIS_AIRPORTS
+        if direction == FLIGHT_DEPARTURE:
+            return r["dep_iata"] in PARIS_AIRPORTS
+        return r["arr_iata"] in PARIS_AIRPORTS or r["dep_iata"] in PARIS_AIRPORTS
+
+    def rank(r):
+        days = r.get("days") or []
+        return (not touches_paris(r), not (r.get("dep_time") and r.get("arr_time")),
+                bool(days) and weekday not in days)
+
+    flight = _flight(min(legs, key=rank))
+    side = _paris_side(flight, direction)
+    if flight[side]["time"]:
+        flight["note"] = _regular_note(flight["days"], day)
+    else:
+        flight["note"] = ("Trajet tiré de la base des vols réguliers : sa formule gratuite ne donne pas "
+                          "l'heure, à saisir à la main.")
+    return {"number": number, "date": day.isoformat(), "flights": [flight],
+            "suggestion": {"index": 0, "side": side}, "note": ""}
 
 
 # ------------------------------------------------ ville, heure -> numéro

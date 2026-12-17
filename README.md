@@ -205,12 +205,17 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   **🔎 Trouver le vol** (ville et heure → numéro : les vols réguliers entre
   la ville et l'aéroport de la mission — Roissy, Orly ou Beauvais d'après
   les arrêts, à défaut Roissy et Orly —, les plus proches de l'heure en
-  tête). Ce que permet la **formule gratuite** d'AirLabs : le vol le plus
-  proche portant ce numéro, avec ses heures prévues (même horaire chaque
-  jour pour un vol régulier — la date réelle est rappelée quand elle n'est
-  pas celle de la mission) ; les heures, les jours de vol et les retards ne
-  viennent qu'avec une formule payante, que le code utilise d'office si la
-  clé y donne droit. Sur la fiche, **✈ Vérifier** montre le vol tel
+  tête). Ce que permet la **formule gratuite** d'AirLabs : le vol portant
+  ce numéro **s'il est en cours, tout juste posé ou prévu dans les
+  prochaines heures**, avec ses heures prévues (même horaire chaque jour
+  pour un vol régulier — la date réelle est rappelée quand elle n'est pas
+  celle de la mission). Un vol qui ne vole pas ces heures-là (vol de
+  certains jours seulement, vol saisonnier) n'y est pas : la recherche
+  consulte alors la base des vols réguliers, qui dit si AirLabs connaît
+  le numéro ; le message l'indique (numéro inconnu, ou horaire non fourni
+  par la formule gratuite). Le trajet, les heures habituelles, les jours
+  de vol et les retards ne viennent qu'avec une formule payante, que le
+  code utilise d'office si la clé y donne droit. Sur la fiche, **✈ Vérifier** montre le vol tel
   qu'AirLabs le connaît, sans rien enregistrer. Les réponses sont gardées
   quelques minutes par l'instance, pour ménager le quota.
   Le **lien de suivi** mène à la fiche du vol sur parisaeroport.fr quand la
