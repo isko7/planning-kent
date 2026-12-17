@@ -456,7 +456,7 @@ def _quote_stops(rows):
 
     - les détours (points de passage glissés sur la carte) et le dépôt ne
       sont pas des arrêts : ils sont laissés de côté ;
-    - une adresse lue sur le plan Simplon garde ce que le plan disait d'elle
+    - une adresse lue sur le plan de ramassage garde ce que le plan disait d'elle
       — sens, date, heure, voyageurs —, et sa ville et son adresse telles
       que lues tant que la ligne n'a pas été retouchée ;
     - sinon l'adresse se répartit entre Ville et Adresse comme celles du
@@ -577,10 +577,10 @@ def _billing_summary(mission):
     """Récapitulatif à copier-coller pour la facturation (affiché sur la
     fiche mission, jamais dans le PDF) :
 
-        NAVETTE 3 - Aller - 24/08/2026 03h30
+        NAVETTE 3 - Aller - JJ/MM/AAAA 03h30
 
-        Prise en charge : Illiers-Combray, 1 rue A - 2 pax
-        Dépose : Fleury-les-Aubrais, PK Simplon - 6 pax
+        Prise en charge : Ville A, 1 rue de l'Exemple - 2 pax
+        Dépose : Ville B, Parking - 6 pax
 
     Le sens est déduit des arrêts : une dépose unique = aller (on ramasse
     puis on dépose tout le monde au même endroit), une prise en charge
@@ -806,8 +806,8 @@ def _parse_ids(values):
 
 
 def _name_codes(name):
-    """Codes en tête d'un nom de mission, en majuscules : « 26MONTENEG A »
-    -> {'26MONTENEG'}. Un nom combiné « 26POUILLES A + 26MONTENEG R »
+    """Codes en tête d'un nom de mission, en majuscules : « 26ALPHA A »
+    -> {'26ALPHA'}. Un nom combiné « 26BETA A + 26ALPHA R »
     compte ses deux parties."""
     return {part.split()[0].upper() for part in (name or "").split("+") if part.split()}
 

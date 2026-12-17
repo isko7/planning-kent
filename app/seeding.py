@@ -49,49 +49,47 @@ def refresh_default_templates():
 
 
 def seed_demo_data():
-    """Ajoute un chauffeur / véhicule / client / mission de démonstration
-    (MARTIN Yannis, 15/09/2026). Ne fait rien si des chauffeurs existent."""
+    """Ajoute un chauffeur / véhicule / client / mission de démonstration,
+    entièrement fictifs (noms, adresses, villes, plaque). Ne fait rien si des
+    chauffeurs existent."""
     if repo.list_drivers():
         return []
 
     driver_id = repo.create_driver({
-        "last_name": "MARTIN", "first_name": "Yannis",
-        "email": "yannis.martin@example.com", "phone": "06 00 00 00 00",
+        "last_name": "DEMO", "first_name": "Chauffeur",
+        "email": "chauffeur.demo@example.com", "phone": "06 00 00 00 00",
         "active": True,
     })
     vehicle_id = repo.create_vehicle({
-        "name": "Navette 3", "plate": "FK-066-ME", "seats": 9, "active": True,
+        "name": "Navette démo", "plate": "AA-123-AA", "seats": 9, "active": True,
     })
     client_id = repo.create_client({
-        "name": "Simplon Voyages", "address": "39 Route de la Libération",
-        "postal_code": "41240", "city": "BEAUCE LA ROMAINE", "phone": "06.60.41.54.58",
+        "name": "Client démo", "address": "1 rue de l'Exemple",
+        "postal_code": "00000", "city": "EXEMPLEVILLE", "phone": "01 00 00 00 00",
     })
 
     legs = [
         ("11:00", "11:00", vehicle_id, "Prise de service - Dépôt KENT"),
-        ("11:00", "13:30", vehicle_id, "Dépôt KENT → Roissy CDG 2B"),
+        ("11:00", "13:30", vehicle_id, "Dépôt KENT → Aéroport, Terminal 1"),
         ("13:30", "14:00", None, "Pause 30min"),
-        ("14:00", "15:50", vehicle_id, "Roissy CDG 2B → Chartres"),
-        ("15:50", "16:00", vehicle_id, "Chartres → Barjouville"),
-        ("16:00", "16:30", vehicle_id, "Barjouville → Bonneval"),
-        ("16:30", "17:30", vehicle_id, "Bonneval → Mer"),
-        ("17:30", "18:30", vehicle_id, "Mer → Valençay"),
-        ("18:30", "18:45", None, "Pause 15min"),
-        ("18:45", "20:30", vehicle_id, "Valençay → Dépôt KENT"),
-        ("20:30", "20:30", vehicle_id, "Fin de service - Dépôt KENT"),
+        ("14:00", "15:50", vehicle_id, "Aéroport, Terminal 1 → VILLE A, 1 rue de l'Exemple"),
+        ("15:50", "16:30", vehicle_id, "VILLE A, 1 rue de l'Exemple → VILLE B, 2 place de l'Exemple"),
+        ("16:30", "17:30", vehicle_id, "VILLE B, 2 place de l'Exemple → VILLE C, 3 avenue de l'Exemple"),
+        ("17:30", "17:45", None, "Pause 15min"),
+        ("17:45", "19:30", vehicle_id, "VILLE C, 3 avenue de l'Exemple → Dépôt KENT"),
+        ("19:30", "19:30", vehicle_id, "Fin de service - Dépôt KENT"),
     ]
     stops = [
-        ("prise_en_charge", "13:00", "Aéroport Roissy CDG 2B", "", 7),
-        ("depose", "15:50", "13 Bis Route de Voves", "CHARTRES", 1),
-        ("depose", "16:00", "2 Rue du Hotbrou", "BARJOUVILLE", 1),
-        ("depose", "16:30", "6 La Jouannière", "BONNEVAL", 2),
-        ("depose", "17:30", "16 Rue d'Alsace", "MER", 2),
-        ("depose", "18:30", "18 Rue de la Gare", "VALENCAY", 1),
+        ("prise_en_charge", "13:00", "Terminal 1", "Aéroport", 5),
+        ("depose", "15:50", "1 rue de l'Exemple", "VILLE A", 2),
+        ("depose", "16:30", "2 place de l'Exemple", "VILLE B", 2),
+        ("depose", "17:30", "3 avenue de l'Exemple", "VILLE C", 1),
     ]
 
     mission_id = repo.create_mission({
         "driver_id": driver_id,
         "mission_date": "2026-09-15",
+        "mission_name": "Mission démo",
         "motif": "Transport Occasionnel",
         "client_id": client_id,
         "emission_date": "2026-09-01",
@@ -115,8 +113,8 @@ def ensure_login_access():
     Sans cela, activer l'authentification sur une base existante fermerait
     l'application à tout le monde (les seuls comptes sont des fiches
     chauffeur, et aucune n'a d'identifiants au départ). Si personne n'a
-    l'accès, il est donné au chauffeur BOOTSTRAP_* — Ismail KILINC par
-    défaut — dont la fiche est créée si elle n'existe pas encore.
+    l'accès, il est donné au chauffeur BOOTSTRAP_* (voir app/config.py),
+    dont la fiche est créée si elle n'existe pas encore.
 
     Le compte amorcé est administrateur (voir repo.grant_login) : il doit
     pouvoir rouvrir l'accès aux autres.

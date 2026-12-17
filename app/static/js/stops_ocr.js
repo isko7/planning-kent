@@ -144,16 +144,16 @@ window.KentStopsReader = (function () {
   const WHEN = /\b(aller|retour)\s+le\s+(\d{1,2})(?:er)?(?:\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*|\s+([^\s\d]+)\s+)(\d{4})/i;
   const MONTHS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet",
                   "aout", "septembre", "octobre", "novembre", "decembre"];
-  // « Véhicule : Navette 1 Retour le 12 Octobre 2026 » : le numéro de navette.
+  // « Véhicule : Navette 1 Retour le … » : le numéro de navette.
   const SHUTTLE = /v[ée]hicule\s*:?\s*navette\s*(?:n\s*[°o]\s*)?(\d{1,2})\b/i;
-  // Sous chaque arrêt, le voyage de ses voyageurs : « 26QUEBEC - CIRCUIT
-  // QUEBEC 10J 8N 2026 du 03/10/2026 au 12/10/2026 (1 pax) ». Son code
-  // (« 26QUEBEC ») fait le nom de la mission.
+  // Sous chaque arrêt, le voyage de ses voyageurs : « 26CIRCUIT - CIRCUIT
+  // … du JJ/MM/AAAA au JJ/MM/AAAA (1 pax) ». Son code (« 26CIRCUIT ») fait
+  // le nom de la mission.
   const TRIP_DATES = /\bdu\s+\d{1,2}\s*\/\s*\d{1,2}\s*\/\s*\d{2,4}\s+au\s+\d{1,2}\s*\/\s*\d{1,2}\s*\/\s*\d{2,4}/i;
   const TRIP_PAX = /\(\s*\d+\s*pax\s*\)/i;
   const TRIP_CODE = /^\s*([A-Za-z0-9]{3,})\s*[-–—]\s/;
 
-  // Un plan de ramassage / dépose : par arrêt, « 05:00  LUCE - CHEZ … RUE »,
+  // Un plan de ramassage / dépose : par arrêt, « 05:00  VILLE - CHEZ … RUE »,
   // la fin de l'adresse au besoin à la ligne, les voyageurs, puis
   // « 1 personne ». L'arrêt du rendez-vous avec le car principal (« RDV
   // AVEC LE CAR », ou l'aéroport : « 0 personne ») est celui où tout le
@@ -242,7 +242,7 @@ window.KentStopsReader = (function () {
     return page.stops.length ? isMeeting(page.stops[0]) : null;
   }
 
-  // « LUCE - CHEZ MME … » ou « ORLEANS : MEDIATHEQUE… » : la ville, puis
+  // « VILLE - CHEZ MME … » ou « VILLE : MEDIATHEQUE… » : la ville, puis
   // l'adresse après le premier tiret ou deux-points détaché.
   function splitPlace(place) {
     const m = place.match(/^(.+?)\s+[-–—:]\s+(.+)$/) || place.match(/^([^:]+?)\s*:\s*(.+)$/);
@@ -267,7 +267,7 @@ window.KentStopsReader = (function () {
   // « Recherche d'adresse » (Google ou Base Adresse Nationale). Le résultat
   // ne remplace la lecture que s'il désigne la même chose : même commune,
   // même numéro, même voie aux accents, à la casse et aux abréviations près
-  // (on gagne l'orthographe officielle : « Lucé », « 11 Rue des Arènes »).
+  // (on gagne l'orthographe officielle : accents, majuscules, abréviations).
   // Sinon la lecture reste telle quelle — un géocodeur répond presque
   // toujours quelque chose, pas forcément au bon endroit.
   const ABBREVIATIONS = {
@@ -290,9 +290,9 @@ window.KentStopsReader = (function () {
   // Mots qui comptent pour comparer deux noms : sans accents ni petits mots.
   const keyWords = (text) => text.split(/[\s'’-]+/).map(keyOf).filter((w) => w && !MINOR_WORDS.has(w));
 
-  // « Chez Mme Durand 3 Rue De St Ambroise - Grognault » : ce qui précède
-  // la voie (« Chez Mme Durand »), la voie avec son numéro, et ce qui suit
-  // un tiret (« Grognault »). null sans type de voie reconnaissable.
+  // « Chez Mme Nom 3 Rue De St Exemple - Lieu-dit » : ce qui précède la
+  // voie (« Chez Mme Nom »), la voie avec son numéro, et ce qui suit un
+  // tiret (« Lieu-dit »). null sans type de voie reconnaissable.
   function splitAddress(address) {
     const words = address.split(/\s+/);
     const at = words.findIndex((w) => STREET_TYPES.has(keyOf(w)));
@@ -311,14 +311,14 @@ window.KentStopsReader = (function () {
 
   // ------------------------------------------------ nom des voyageurs
   // Sur les plans, le nom du voyageur précède souvent l'adresse : « Chez Mr
-  // Et Mme Migeon 24 Rue Guillon ». L'arrêt ne garde que le lieu — mais
+  // Et Mme Nom 24 Rue De L'Exemple ». L'arrêt ne garde que le lieu — mais
   // seulement quand on voit sans ambiguïté où celui-ci commence. Dans
   // l'ordre :
   // - le premier mot qui porte un chiffre, le numéro (« 24 », « 5bis ») ;
   // - sinon un type de voie (« Route De Paris ») ou un mot de lieu-dit
   //   (« Lieu-dit Les Hauts », « Hameau De La Forge », « Le Bourg ») ;
-  // - sinon une virgule après le nom (« Chez Mme Martin, La Bruyère »).
-  // Rien de tout cela (« Chez Mme Martin La Bruyère » : nom ou lieu ?) :
+  // - sinon une virgule après le nom (« Chez Mme Nom, Les Prés »).
+  // Rien de tout cela (« Chez Mme Nom Les Prés » : nom ou lieu ?) :
   // l'adresse reste entière, à reprendre à la main plutôt qu'amputée.
   const PERSON_START = new Set([
     "chez", "m", "mr", "mme", "mmes", "mlle", "melle", "monsieur", "madame", "mademoiselle", "famille",
@@ -463,7 +463,7 @@ window.KentStopsReader = (function () {
   // `options` : pages (« 1,3 »), fallbackDate (date des arrêts quand le plan
   // n'en donne pas), say(texte) pour suivre la lecture.
   // Nom de mission : le code du circuit le plus cité, puis A ou R selon le
-  // sens (« 26QUEBEC R ») — la lettre que « Créer le retour » inverse.
+  // sens (« 26CIRCUIT R ») — la lettre que « Créer le retour » inverse.
   // Vide sans code lisible.
   function missionName(pages) {
     const counts = new Map();

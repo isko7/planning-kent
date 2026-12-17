@@ -2,7 +2,7 @@
 Devis : le prix d'une prestation d'après ses arrêts.
 
 Une liste d'adresses — saisies, choisies parmi les adresses prédéfinies, ou
-lues sur un plan de ramassage Simplon comme dans le formulaire d'ordre de
+lues sur un plan de ramassage comme dans le formulaire d'ordre de
 mission — et des tarifs au kilomètre. Le trajet part du dépôt, passe par
 les adresses dans l'ordre de la liste et revient au dépôt : il se partage
 en transport à vide (dépôt -> première adresse, dernière adresse -> dépôt),

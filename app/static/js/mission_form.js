@@ -276,7 +276,7 @@ async function fetchAddressSuggestions(query) {
     return predictions.slice(0, 5).map((p) => {
       const sf = p.structured_formatting || {};
       const kind = googleKind(p.types || []);
-      // « 62 Rue …  |  Lucé, France » ; pour une commune, son nom est le titre.
+      // « 62 Rue …  |  Exempleville, France » ; pour une commune, son nom est le titre.
       const city = kind === "municipality" ? (sf.main_text || "")
         : (sf.secondary_text || "").split(",")[0].trim();
       return { label: p.description, name: sf.main_text || p.description, city, kind };
@@ -339,8 +339,8 @@ async function showAddressSuggestions(input) {
   box.className = "addr-suggestions";
   // Adresses prédéfinies (écran Adresses) d'abord, et tout de suite : elles
   // sont dans la page. Choisie, l'une d'elles se répartit entre Ville et
-  // Adresse (KentPlaces.stopParts : « Paris - Gare de Lyon » donne Paris et
-  // Gare de Lyon ; un nom sans « - » va en Adresse, sa commune en Ville). Les
+  // Adresse (KentPlaces.stopParts : « Exempleville - Gare » donne Exempleville
+  // et Gare ; un nom sans « - » va en Adresse, sa commune en Ville). Les
   // trajets générés depuis les arrêts la citent donc « Ville, Lieu », et
   // Google Maps, TomTom et Waze reçoivent à sa place ses coordonnées GPS —
   // comme « Dépôt KENT » cède l'adresse de l'entreprise.

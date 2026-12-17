@@ -9,10 +9,10 @@
     <div class="field">
       <label>Nom *</label>
       <input type="text" name="name" value="{{ place.name or '' }}" maxlength="120" required
-             placeholder="Gare de Chartres">
+             placeholder="ex. Exempleville - Gare">
       <div class="hint">C'est ce nom qui s'écrit dans les arrêts et les trajets, comme « Dépôt KENT ».
-        Écrit « Ville - Lieu », il se répartit dans un arrêt d'ordre de mission : « Paris - Gare de Lyon »
-        donne Paris en Ville et Gare de Lyon en Adresse.
+        Écrit « Ville - Lieu », il se répartit dans un arrêt d'ordre de mission : « Exempleville - Gare »
+        donne Exempleville en Ville et Gare en Adresse.
         Le changer détache les trajets déjà saisis avec l'ancien nom : ils redeviennent une adresse ordinaire.</div>
     </div>
     {# Adresse cherchée chez Google Maps (ou la Base Adresse Nationale selon le
@@ -22,7 +22,7 @@
       <label>Adresse *</label>
       <div class="addr-field">
         <input type="text" name="address" id="address-address" autocomplete="off" maxlength="255" required
-               value="{{ place.address or '' }}" placeholder="Place Pierre Sémard, 28000 Chartres">
+               value="{{ place.address or '' }}" placeholder="1 place de la Gare, 00000 Exempleville">
       </div>
       <div class="hint">Choisissez dans les suggestions : les coordonnées GPS suivent.</div>
     </div>

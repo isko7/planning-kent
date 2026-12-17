@@ -131,8 +131,8 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   de Ramassage (itinéraire, navettes, destination), les adresses prédéfinies
   passent **en tête des suggestions** et s'écrivent par leur nom. Dans un
   arrêt d'ordre de mission, le nom se répartit entre Ville et Adresse : un
-  nom **« Ville - Lieu »** se coupe à son « - » (« Paris - Gare de Lyon »
-  donne Paris en Ville, Gare de Lyon en Adresse) ; un autre nom va en
+  nom **« Ville - Lieu »** se coupe à son « - » (« Exempleville - Gare »
+  donne Exempleville en Ville, Gare en Adresse) ; un autre nom va en
   Adresse, avec la commune de son adresse en Ville. Les trajets générés
   reprennent « Ville, Lieu », et « Créer OM » depuis le Plan de Ramassage
   répartit les noms de la même façon. Au moment de parler à **Google Maps,
@@ -220,7 +220,7 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
 - **Missions liées** : sur la fiche d'un OM et dans son formulaire, une
   section liste les missions liées (le lien vaut dans les deux sens). Le
   bouton « Lier des missions » ouvre une sélection multiple, les missions au
-  même code en tête de nom d'abord (`26MONTENEG A` → `26MONTENEG R`). Le nom
+  même code en tête de nom d'abord (`26CIRCUIT A` → `26CIRCUIT R`). Le nom
   d'une mission liée mène à sa fiche ; l'œil à côté l'ouvre dans un panneau
   flottant, à côté de la page — les deux restent visibles. Le panneau montre
   la fiche **entière** (trajets, arrêts, pièces jointes, missions liées,
@@ -247,14 +247,14 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   de Google ou de la Base Adresse Nationale (réglage « Recherche
   d'adresse ») et remplacée par l'adresse officielle si elle correspond.
   Le nom du voyageur qui précède souvent l'adresse sur les plans (« Chez Mr
-  Et Mme Migeon 24 Rue Guillon ») est retiré, mais seulement quand le début
+  Et Mme Nom 24 Rue De L'Exemple ») est retiré, mais seulement quand le début
   du lieu se repère sans ambiguïté : un numéro, un type de voie, un mot de
   lieu-dit (« Lieu-dit », « Hameau », « Le Bourg »…) ou une virgule après le
-  nom. Sinon (« Chez Mme Martin La Bruyère ») l'adresse reste entière, à
+  nom. Sinon (« Chez Mme Nom Les Prés ») l'adresse reste entière, à
   reprendre à la main. L'en-tête du plan donne aussi la **mission** : sa
   **date** (« Retour le 12 Octobre 2026 »), son **nom** — le code du circuit
-  des voyageurs (« 26QUEBEC - CIRCUIT QUEBEC… du … au … (n pax) ») suivi de
-  A ou R selon le sens, « 26QUEBEC R » — et le **numéro de navette**
+  des voyageurs (« 26CIRCUIT - CIRCUIT … du … au … (n pax) ») suivi de
+  A ou R selon le sens, « 26CIRCUIT R » — et le **numéro de navette**
   (« Véhicule : Navette 2 », 1 s'il est illisible). Ils remplissent les
   champs de l'OM encore vides ; un champ déjà saisi n'est jamais écrasé.
   La ligne du circuit et celle des voyageurs qui la suit ne sont plus
@@ -378,7 +378,7 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   mission** et une **date** (facultative, reprise du plan de ramassage
   quand il est lu), puis une liste
   d'adresses — saisies avec la même recherche que les arrêts, adresses
-  prédéfinies comprises, ou **lues sur un plan de ramassage Simplon** (même
+  prédéfinies comprises, ou **lues sur un plan de ramassage** (même
   lecture que le formulaire d'OM : texte du PDF, sinon OCR, puis adresses
   confirmées auprès de Google ou de la BAN). Des **points GPS** s'y
   ajoutent (📍, même fenêtre que les arrêts d'un OM : un clic sur la

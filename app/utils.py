@@ -12,7 +12,7 @@ DEPOT_LABEL = "Dépôt KENT"
 # modifiable dans sa fiche Partenaire ; ces valeurs ne servent que de point
 # de depart (nouvelle base, ou champ laisse vide). Trois marqueurs sont
 # remplaces au moment de l'envoi (voir missions.py:_bulk_email_defaults) :
-#   {noms}     les chauffeurs concernes : « DUPONT Jean + MARTIN Paul »
+#   {noms}     les chauffeurs concernes : « NOM Prénom + NOM Prénom »
 #   {missions} le recapitulatif date / horaires, groupe par chauffeur
 #   {societe}  le nom de l'entreprise (COMPANY du .env)
 PARTNER_EMAIL_FIELDS = ["{noms}", "{missions}", "{societe}"]
@@ -285,9 +285,9 @@ def is_depot(text):
 # Une adresse d'une seule ligne (celle du Plan de Ramassage, ou une
 # suggestion d'autocomplétion) vers les deux colonnes d'un arrêt de Billet
 # Collectif. Les fournisseurs n'écrivent pas pareil :
-#   BAN     « 12 Rue du Grand Faubourg 28000 Chartres »
-#   Google  « 12 Rue du Grand Faubourg, 28000 Chartres, France »
-#   saisie  « 12 rue du Grand Faubourg, Chartres »
+#   BAN     « 12 Rue de l'Exemple 00000 Exempleville »
+#   Google  « 12 Rue de l'Exemple, 00000 Exempleville, France »
+#   saisie  « 12 rue de l'Exemple, Exempleville »
 # Mots par lesquels commence un complément de lieu, pas une commune. Sans
 # eux, « 12 rue des Fleurs, Bâtiment B » ferait de « Bâtiment B » une ville :
 # mieux vaut une colonne Ville vide, que l'on complète à la main, qu'une
@@ -304,8 +304,8 @@ _LEADING_POSTCODE = re.compile(r"^\d{5}\s+")
 
 
 def split_address_city(text):
-    """« 12 Rue du Grand Faubourg 28000 Chartres » -> ('12 Rue du Grand
-    Faubourg', 'Chartres'). Le code postal n'a pas de colonne sur un arrêt :
+    """« 12 Rue de l'Exemple 00000 Exempleville » -> ('12 Rue de
+    l'Exemple', 'Exempleville'). Le code postal n'a pas de colonne sur un arrêt :
     il sert de repère puis disparaît.
 
     Sans code postal, c'est la dernière virgule qui sépare — mais seulement
