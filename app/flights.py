@@ -22,12 +22,13 @@ réelles, décembre 2026) :
 Quota de la formule gratuite : 1 000 appels par mois ; les noms d'aéroports
 et les réponses sont gardés en mémoire pour l'épargner.
 
-Seconde source, AeroDataBox (app/aerodatabox.py), si sa clé est donnée : la
-recherche par numéro s'y reporte quand AirLabs ne trouve pas le vol ou n'en
-donne pas l'heure (compagnie absente de sa base, quota atteint, service
-injoignable) ; la recherche par ville y ajoute les arrivées ou les départs
-de l'aéroport de Paris autour de l'heure donnée, que la base d'AirLabs peut
-ignorer. Chaque vol porte sa source (« source »).
+Ordre des sources : AeroDataBox d'abord (app/aerodatabox.py, si sa clé est
+donnée) — le vol de la date de la mission d'après le programme des
+compagnies, ou les arrivées et départs de l'aéroport de Paris autour de
+l'heure donnée. AirLabs ensuite, en secours, quand AeroDataBox ne trouve
+rien, n'a pas l'heure ou ne répond pas (quota, panne). AirLabs sert aussi,
+dans tous les cas, à reconnaître une ville (ses aéroports) et à donner les
+noms de ville en français. Chaque vol porte sa source (« source »).
 
 Une réponse arrive toujours en HTTP 200 : les données sous « response », ou
 une erreur sous « error » ({"code", "message"}).
@@ -291,9 +292,9 @@ def _days_text(days):
 def _require(date_text):
     if not flight_lookup_enabled():
         raise FlightLookupError(
-            "Recherche de vol non configurée : renseignez AIRLABS_API_KEY (clé gratuite sur airlabs.co) "
-            "pour l'activer, et AERODATABOX_API_KEY pour une seconde source. Le vol se saisit à la main "
-            "en attendant.", 503)
+            "Recherche de vol non configurée : renseignez AERODATABOX_API_KEY (première source) et "
+            "AIRLABS_API_KEY (secours, clé gratuite sur airlabs.co) pour l'activer. Le vol se saisit à la "
+            "main en attendant.", 503)
     day = parse_iso_date(date_text)
     if not day:
         raise FlightLookupError("Renseignez d'abord la date de la mission : le vol se cherche à cette date.", 400)
@@ -304,10 +305,10 @@ def _require(date_text):
 def lookup_flight(number_text, date_text, direction=""):
     """Le vol portant ce numéro, au plus près de la date de la mission, et
     ce que la mission en reprend : l'heure (d'atterrissage ou de décollage)
-    et la ville d'en face. AirLabs d'abord ; AeroDataBox ensuite si AirLabs
-    ne trouve pas le vol ou n'en donne pas l'heure. Renvoie {"number",
-    "date", "flights", "suggestion", "note"}. Lève FlightLookupError
-    (message prêt à afficher, code HTTP)."""
+    et la ville d'en face. AeroDataBox d'abord ; AirLabs ensuite si
+    AeroDataBox ne trouve pas le vol, n'en donne pas l'heure ou ne répond
+    pas. Renvoie {"number", "date", "flights", "suggestion", "note"}. Lève
+    FlightLookupError (message prêt à afficher, code HTTP)."""
     day = _require(date_text)
     parts = split_flight_number(number_text)
     if not parts:
@@ -315,30 +316,37 @@ def lookup_flight(number_text, date_text, direction=""):
     code = parts[0] + parts[1]
     failures = []
     partial = None
-    if AIRLABS_API_KEY:
-        try:
-            result = _airlabs_lookup(parts, code, day, direction)
-            suggestion = result["suggestion"]
-            if result["flights"][suggestion["index"]][suggestion["side"]]["time"] or not aerodatabox.enabled():
-                return result
-            partial = result  # trajet sans l'heure : AeroDataBox peut la donner
-        except FlightLookupError as e:
-            failures.append(("AirLabs", e))
     if aerodatabox.enabled():
         try:
             result = _aerodatabox_lookup(code, day, direction)
-            if failures:
-                for f in result["flights"]:
-                    f["note"] = " ".join(filter(None, [f["note"], "AirLabs ne connaît pas ce vol : trouvé par "
-                                                                  "AeroDataBox."]))
-            return result
+            if _has_time(result) or not AIRLABS_API_KEY:
+                return result
+            partial = result  # trajet sans l'heure : AirLabs peut la donner
         except FlightLookupError as e:
             failures.append(("AeroDataBox", e))
+    if AIRLABS_API_KEY:
+        try:
+            result = _airlabs_lookup(parts, code, day, direction)
+            if _has_time(result) or not partial:
+                for name, e in failures:
+                    why = (f"{name} ne connaît pas ce vol" if e.status == 404
+                           else f"{name} n'a pas pu répondre ({e})")
+                    for f in result["flights"]:
+                        f["note"] = " ".join(filter(None, [f["note"], f"{why} : trouvé par AirLabs."]))
+                return result
+        except FlightLookupError as e:
+            failures.append(("AirLabs", e))
     if partial:
         return partial
     raise _combined_error(failures, f"Aucune source ne connaît le vol {_spaced(code)} le "
                                     f"{day.strftime('%d/%m/%Y')} : vérifiez le numéro, ou saisissez l'heure et "
                                     "la ville à la main.")
+
+
+def _has_time(result):
+    """Vrai si le vol proposé a l'heure qui intéresse la mission."""
+    suggestion = result["suggestion"]
+    return bool(result["flights"][suggestion["index"]][suggestion["side"]]["time"])
 
 
 def _combined_error(failures, all_missing):
@@ -526,9 +534,10 @@ def search_flights(city_text, time_text, date_text, direction="", airports=None)
     """Les vols entre cette ville et l'aéroport de Paris de la mission
     (`airports`, à défaut Roissy et Orly), les plus proches de l'heure donnée
     en tête : l'heure d'atterrissage pour un atterrissage, de décollage pour
-    un décollage. Ceux de la base d'AirLabs et, si sa clé est donnée, ceux
-    d'AeroDataBox (arrivées ou départs de l'aéroport de Paris à la date de
-    la mission), sans doublon. Renvoie {"flights", "note"}."""
+    un décollage. AeroDataBox d'abord (arrivées ou départs de l'aéroport de
+    Paris à la date de la mission) ; la base des vols réguliers d'AirLabs
+    ensuite, s'il ne trouve rien ou ne répond pas. Renvoie {"flights",
+    "note"}."""
     day = _require(date_text)
     city = " ".join((city_text or "").split())
     wanted = _parse_time(time_text)
@@ -540,22 +549,6 @@ def search_flights(city_text, time_text, date_text, direction="", airports=None)
     arriving = direction != FLIGHT_DEPARTURE
     side = "arrival" if arriving else "departure"
 
-    failures, notes, flights, remote = [], [], [], []
-    if AIRLABS_API_KEY:
-        try:
-            remote = _city_airports(city)
-            if remote:
-                found, note = _airlabs_search(remote, paris, day, arriving)
-                flights += found
-                notes.append(note)
-        except FlightLookupError as e:
-            failures.append(("AirLabs", e))
-    if aerodatabox.enabled():
-        try:
-            flights = _merge(flights, _aerodatabox_search(city, remote, paris, day, arriving, wanted))
-        except FlightLookupError as e:
-            failures.append(("AeroDataBox", e))
-
     def gap(f):
         t = f[side]["time"]
         if not t:
@@ -563,7 +556,32 @@ def search_flights(city_text, time_text, date_text, direction="", airports=None)
         diff = abs(_minutes(t) - _minutes(wanted))
         return min(diff, 24 * 60 - diff)
 
-    flights = sorted((f for f in flights if gap(f) <= SEARCH_WINDOW_MINUTES), key=gap)
+    def near(found):
+        return sorted((f for f in found if gap(f) <= SEARCH_WINDOW_MINUTES), key=gap)
+
+    failures, notes, flights = [], [], []
+    # Aéroports de la ville d'après AirLabs (gardés un jour) : ils servent à
+    # reconnaître les vols d'AeroDataBox, dont les villes sont en anglais
+    # (« Marrakesh » pour « Marrakech »).
+    remote = []
+    if AIRLABS_API_KEY:
+        try:
+            remote = _city_airports(city)
+        except FlightLookupError:
+            remote = []
+    if aerodatabox.enabled():
+        try:
+            flights = near(_aerodatabox_search(city, remote, paris, day, arriving, wanted))
+        except FlightLookupError as e:
+            failures.append(("AeroDataBox", e))
+    if not flights and AIRLABS_API_KEY and remote:
+        try:
+            found, note = _airlabs_search(remote, paris, day, arriving)
+            flights = near(found)
+            notes.append(note)
+        except FlightLookupError as e:
+            failures.append(("AirLabs", e))
+
     if not flights:
         missing = (f"Aucun vol {_of_city('en provenance de' if arriving else 'à destination de', city)} autour "
                    f"de {fmt_time(wanted)} : vérifiez la ville et l'heure, ou cherchez par numéro de vol.")
@@ -579,10 +597,9 @@ def search_flights(city_text, time_text, date_text, direction="", airports=None)
             raise FlightLookupError(f"Aucun aéroport trouvé pour « {city} » : essayez le nom de la ville ou le "
                                     "code de l'aéroport.", 404)
         raise FlightLookupError(missing, 404)
-    # Une source a répondu, l'autre n'a pas pu : le dire, la liste peut
-    # être incomplète.
-    notes += [f"{e} La liste peut être incomplète." if name in str(e) else
-              f"{name} n'a pas pu répondre ({e}) : la liste peut être incomplète." for name, e in failures]
+    # AeroDataBox n'a pas pu répondre, AirLabs a pris le relais : le dire.
+    notes += [f"{e} Vols réguliers d'AirLabs à la place." if name in str(e) else
+              f"{name} n'a pas pu répondre ({e}) : vols réguliers d'AirLabs à la place." for name, e in failures]
     return {"flights": flights[:8], "note": " ".join(filter(None, notes))}
 
 
@@ -652,16 +669,6 @@ def _aerodatabox_search(city, remote, paris, day, arriving, wanted):
                 _french_cities(f)
                 found.append(f)
     return found
-
-
-def _merge(airlabs, adb):
-    """Les vols des deux sources, sans doublon (même numéro, même trajet) :
-    celui d'AeroDataBox, propre à la date de la mission, l'emporte sur
-    l'horaire habituel d'AirLabs."""
-    def key(f):
-        return (f["number"].replace(" ", ""), f["route"])
-    taken = {key(f) for f in adb}
-    return [f for f in airlabs if key(f) not in taken] + adb
 
 
 def _parse_time(text):

@@ -1,7 +1,7 @@
 """
-AeroDataBox : seconde source de vols, essayée quand AirLabs ne trouve pas
-(compagnie ou ligne absente de sa base, quota atteint, service injoignable)
-— voir app/flights.py, qui décide quand l'appeler et fusionne les réponses.
+AeroDataBox : première source de vols, essayée avant AirLabs — voir
+app/flights.py, qui décide de l'ordre et passe à AirLabs quand AeroDataBox
+ne trouve rien ou ne répond pas.
 
 Service loué sur une place de marché d'API, qui fournit la clé ; les
 chemins sont les mêmes des deux côtés :
