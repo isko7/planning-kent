@@ -99,11 +99,14 @@ SEARCH_MAX_LOOKUPS = 6
 
 
 class FlightLookupError(Exception):
-    """Message à afficher tel quel, et code HTTP de la réponse JSON."""
+    """Message à afficher tel quel, et code HTTP de la réponse JSON.
+    `precise` : le message dit pourquoi le vol ne convient pas (il ne vole
+    pas ce jour-là…) ; il l'emporte sur un « introuvable » général."""
 
-    def __init__(self, message, status=502):
+    def __init__(self, message, status=502, precise=False):
         super().__init__(message)
         self.status = status
+        self.precise = precise
 
 
 def flight_lookup_enabled():
@@ -356,7 +359,8 @@ def _combined_error(failures, all_missing):
     if len(failures) == 1:
         return failures[0][1]
     if all(e.status == 404 for _, e in failures):
-        return FlightLookupError(all_missing, 404)
+        precise = next((e for _, e in failures if getattr(e, "precise", False)), None)
+        return precise or FlightLookupError(all_missing, 404)
     # Chaque message nomme d'ordinaire sa source ; sinon, la préfixer.
     text = " — ".join(str(e) if name in str(e) else f"{name} : {e}" for name, e in failures)
     status = next((e.status for _, e in failures if e.status != 404), 502)
@@ -380,15 +384,15 @@ def _airlabs_lookup(parts, code, day, direction):
     date_iso = day.isoformat()
     note = ""
     if when and when != date_iso:
-        # Le vol le plus proche n'est pas celui du jour de la mission. Un vol
-        # régulier part à la même heure chaque jour : l'horaire vaut d'ordinaire
-        # pour la mission. La base des routes, si la formule la donne en
-        # entier, dit en plus les jours de vol et l'horaire habituel.
-        note = (f"Horaire du vol le plus proche, celui du {_fr_date(when)} : un vol régulier "
-                "part d'ordinaire à la même heure chaque jour — à vérifier à l'approche du vol.")
+        # Le vol que voit AirLabs n'est pas celui du jour de l'OM : seul
+        # l'horaire habituel de ce jour-là (base des routes) peut servir —
+        # jamais l'heure d'un autre jour.
         regular = _regular_flight(query, flight, day)
-        if regular:
-            flight, note = regular
+        if not regular:
+            raise FlightLookupError(
+                f"AirLabs ne donne le vol {_spaced(code)} que pour le {_fr_date(when)}, pas pour le "
+                f"{day.strftime('%d/%m/%Y')} (date de l'OM) : saisissez l'heure à la main.", 404, precise=True)
+        flight, note = regular
     flight["note"] = note
     return {"number": _spaced(code), "date": date_iso, "flights": [flight],
             "suggestion": {"index": 0, "side": side}, "note": ""}
@@ -404,6 +408,12 @@ def _aerodatabox_lookup(code, day, direction):
         raise FlightLookupError(str(e), e.status) from None
     if not flights:
         raise FlightLookupError(f"AeroDataBox ne connaît pas le vol {_spaced(code)} le "
+                                f"{day.strftime('%d/%m/%Y')}.", 404)
+    # Le côté qui intéresse la mission (atterrissage ou décollage) doit tomber
+    # le jour de l'OM ; un tronçon qui n'arrive que le lendemain ne convient pas.
+    if not any(f[_paris_side(f, direction)]["date"] in (date_iso, None) for f in flights):
+        raise FlightLookupError(f"AeroDataBox n'a pas de vol {_spaced(code)} "
+                                f"{'partant' if direction == FLIGHT_DEPARTURE else 'arrivant'} le "
                                 f"{day.strftime('%d/%m/%Y')}.", 404)
     for f in flights:
         _french_cities(f)
@@ -444,13 +454,21 @@ def _routes_query(query):
 
 
 def _regular_note(days, day):
-    """Remarque sur un horaire habituel : les jours de vol, ou l'alerte si le
-    vol ne vole pas d'habitude le jour de la mission."""
-    weekday = WEEKDAYS[day.weekday()]
-    if days and weekday not in days:
-        return (f"Attention : ce vol ne vole pas d'habitude le {WEEKDAY_NAMES[weekday]} "
-                f"(jours : {_days_text(days)}).")
-    return "Horaire habituel du vol" + (f" ({_days_text(days)})" if days else "") + "."
+    """Remarque sur un horaire habituel : le jour de l'OM et les jours de vol."""
+    weekday = WEEKDAY_NAMES[WEEKDAYS[day.weekday()]]
+    return (f"Horaire habituel du {weekday} {day.strftime('%d/%m')}"
+            + (f" (jours de vol : {_days_text(days)})" if days else "") + ".")
+
+
+def _not_flying(number, rows, day):
+    """Erreur : d'après la base des routes, le vol ne vole pas le jour de
+    l'OM (jours de vol rappelés)."""
+    days = sorted({d for r in rows for d in (r.get("days") or []) if d in WEEKDAYS}, key=WEEKDAYS.index)
+    weekday = WEEKDAY_NAMES[WEEKDAYS[day.weekday()]]
+    return FlightLookupError(
+        f"Le vol {number} ne vole pas le {weekday} {day.strftime('%d/%m/%Y')} (date de l'OM)"
+        + (f" : jours de vol {_days_text(days)}" if days else "")
+        + ". Vérifiez le numéro ou la date de l'OM.", 404, precise=True)
 
 
 def _flies_on(row, day):
@@ -474,8 +492,10 @@ def _regular_flight(query, flight, day):
             and r.get("arr_iata") == flight["arrival"]["airport"]]
     if not same:
         return None
-    row = next((r for r in same if _flies_on(r, day)), same[0])
-    regular = _flight({**row, "airline_name": flight["airline"]})
+    flying = [r for r in same if _flies_on(r, day)]
+    if not flying:
+        raise _not_flying(flight["number"], same, day)
+    regular = _flight({**flying[0], "airline_name": flight["airline"]})
     return regular, _regular_note(regular["days"], day)
 
 
@@ -519,7 +539,10 @@ def _lookup_regular(query, code, day, direction):
     def rank(r):
         return (not touches_paris(r), not (r.get("dep_time") and r.get("arr_time")), not _flies_on(r, day))
 
-    flight = _flight(min(legs, key=rank))
+    chosen = min(legs, key=rank)
+    if not _flies_on(chosen, day):
+        raise _not_flying(number, [r for r in legs if touches_paris(r)] or legs, day)
+    flight = _flight(chosen)
     side = _paris_side(flight, direction)
     if flight[side]["time"]:
         flight["note"] = _regular_note(flight["days"], day)
@@ -600,7 +623,7 @@ def search_flights(city_text, time_text, date_text, direction="", airports=None)
     # AeroDataBox n'a pas pu répondre, AirLabs a pris le relais : le dire.
     notes += [f"{e} Vols réguliers d'AirLabs à la place." if name in str(e) else
               f"{name} n'a pas pu répondre ({e}) : vols réguliers d'AirLabs à la place." for name, e in failures]
-    return {"flights": flights[:8], "note": " ".join(filter(None, notes))}
+    return {"date": day.isoformat(), "flights": flights[:8], "note": " ".join(filter(None, notes))}
 
 
 def _airlabs_search(remote, paris, day, arriving):
@@ -641,9 +664,9 @@ def _airlabs_search(remote, paris, day, arriving):
         if len(codes) > SEARCH_MAX_LOOKUPS:
             note = (f"{len(codes)} vols réguliers sur ce trajet : seuls les {SEARCH_MAX_LOOKUPS} premiers sont "
                     "comparés à l'heure donnée.")
-        for f in flights:
-            if f[side]["date"] and f[side]["date"] != day.isoformat():
-                f["note"] = f"Horaire du vol le plus proche, celui du {_fr_date(f[side]['date'])}."
+        # Seulement les vols du jour de l'OM : AirLabs donne le plus proche,
+        # qui peut être celui d'un autre jour.
+        flights = [f for f in flights if not f[side]["date"] or f[side]["date"] == day.isoformat()]
     return flights, note
 
 

@@ -200,7 +200,11 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   D'ici là — et pour une copie personnalisée qui ne connaît pas les
   variables `flight_*` — le vol s'écrit en tête des remarques du PDF.
   **Deux recherches**, par **AirLabs** (`app/flights.py`, côté serveur : la
-  clé ne part pas dans le navigateur), à la date de la mission :
+  clé ne part pas dans le navigateur), **toujours à la date de l'OM** —
+  un vol d'un autre jour ne remplit jamais le formulaire : le vol de ce
+  jour-là, ou son horaire habituel s'il vole ce jour de la semaine ; sinon
+  un message le dit (« ne vole pas le mercredi 23/12 », jours de vol
+  rappelés). La date des vols proposés s'affiche au-dessus des résultats :
   **✈ Rechercher** (numéro → heure et ville, selon l'interrupteur) et
   **🔎 Trouver le vol** (ville et heure → numéro : les vols réguliers entre
   la ville et l'aéroport de la mission — Roissy, Orly ou Beauvais d'après
@@ -321,7 +325,7 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   bord de son en-tête (au doigt comme à la souris) ; les colonnes reprennent
   des largeurs égales au rechargement, au changement de semaine, ou d'un
   double-clic sur la poignée. Chaque mission porte deux lignes de plus :
-  son vol, « 🛬 AF 1234 - 14h30 » (icône du sens, numéro, heure), et
+  son vol, « 🛬 AF 1234 » (icône du sens et numéro ; l'heure est dans l'infobulle), et
   « 13h00 - 18h30 », l'heure de la première prise en charge et de la
   dernière dépose du Billet Collectif (sans les mots, pour tenir dans un
   bloc) ; le flux iCalendar reprend la phrase du vol et « Prise en charge
@@ -359,7 +363,7 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   / « Plus tard ». La fiche d'un vol commence par deux boutons, **« Voir
   sur Paris Aéroport »** (vols de Roissy et d'Orly) et **« Voir sur
   Flightradar24 »**, puis montre tout ce que la source donne : statut,
-  heure prévue, révisée ou estimée, et réelle (piste) de chaque côté,
+  heure prévue, révisée ou estimée, et réelle (piste) de chaque côté — l'heure en grand dit si elle est réelle ou annoncée, l'heure prévue barrée à côté —,
   retard, terminal, porte, enregistrement, tapis à bagages, piste, avion et
   immatriculation, distance, durée, altitude et vitesse en vol, heure de
   mise à jour. Tableau d'un aéroport : un vol par ligne (heure, vol,

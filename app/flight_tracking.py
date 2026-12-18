@@ -168,12 +168,22 @@ def _empty_side(iata=""):
             "delay": None, "terminal": "", "gate": "", "check_in": "", "baggage": "", "runway": ""}
 
 
+def _set_best(side):
+    """Heure à afficher en grand pour un côté du vol, et ce qu'elle est :
+    réelle (piste), révisée ou estimée, à défaut prévue."""
+    side["best"] = side["actual"] or side["revised"] or side["scheduled"]
+    side["best_label"] = ("réel" if side["actual"]
+                          else (side.get("revised_label") or "estimé").lower() if side["revised"]
+                          else "prévu")
+    side["late"] = bool(side["delay"] and side["delay"] >= 15)
+    return side
+
+
 def _finish(flight):
     """Ce qui se déduit du reste : heure à afficher en grand, durée,
     progression d'un vol en l'air, liens."""
     for side in (flight["departure"], flight["arrival"]):
-        side["best"] = side["actual"] or side["revised"] or side["scheduled"]
-        side["late"] = bool(side["delay"] and side["delay"] >= 15)
+        _set_best(side)
     flight["links"] = _links(flight)
     return flight
 
@@ -437,6 +447,7 @@ def _board_row(flight, arriving):
         "tone": flight["tone"], "canceled": flight["canceled"], "source": flight["source"],
         "date": here["date"], "time": here["scheduled"], "revised": here["revised"],
         "actual": here["actual"], "delay": here["delay"], "late": here["late"],
+        "best_label": here["best_label"],
         "terminal": here["terminal"], "gate": here["gate"],
         "extra": here["baggage"] if arriving else here["check_in"],
         "other": {"airport": there["airport"], "city": there["city"], "name": there["name"]},
@@ -477,8 +488,7 @@ def airport_board(airport_text, date_text, time_text, direction=ARRIVALS):
                           "canceled": (raw.get("status") or "") in aerodatabox.CANCELED,
                           "departure": dep, "arrival": arr, "source": "AeroDataBox"}
                 for side in (dep, arr):
-                    side["best"] = side["actual"] or side["revised"] or side["scheduled"]
-                    side["late"] = bool(side["delay"] and side["delay"] >= 15)
+                    _set_best(side)
                 details.append(flight)
             rows = [_board_row(f, arriving) for f in details]
             source = "AeroDataBox"
@@ -541,8 +551,8 @@ def _airlabs_board_flight(row):
                      "gate": row.get(f"{prefix}_gate") or "",
                      "baggage": (row.get("arr_baggage") or "") if prefix == "arr" else "",
                      "delay": int(delay) if isinstance(delay, (int, float)) else None})
-        side["best"] = side["actual"] or side["revised"] or side["scheduled"]
-        side["late"] = bool(side["delay"] and side["delay"] >= 15)
+        side["revised_label"] = "Estimé" if side["revised"] else ""
+        _set_best(side)
         sides[prefix] = side
     return {"number": flights._spaced(row.get("flight_iata") or row.get("flight_icao") or ""),
             "airline": "", "status": label, "tone": tone,
