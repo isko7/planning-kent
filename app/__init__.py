@@ -35,6 +35,7 @@ def create_app():
     from app.routes.admin import bp as admin_bp
     from app.routes.settings import bp as settings_bp
     from app.routes.pwa import bp as pwa_bp
+    from app.routes.tracking import bp as tracking_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(drivers_bp)
@@ -50,6 +51,7 @@ def create_app():
     app.register_blueprint(admin_bp)
     app.register_blueprint(settings_bp)
     app.register_blueprint(pwa_bp)
+    app.register_blueprint(tracking_bp)
 
     _register_auth_guard(app)
 

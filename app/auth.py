@@ -84,6 +84,8 @@ DRIVER_ENDPOINTS = {
     "missions.detail_mission",
     "missions.mission_pdf",
     "missions.mission_bc_pdf",
+    # Suivi de vol : les chauffeurs suivent les vols de leurs voyageurs.
+    "tracking.index",
     "auth.change_password",
     "auth.save_personal_notes",
     "auth.logout",

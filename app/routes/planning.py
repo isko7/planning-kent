@@ -13,8 +13,8 @@ from app.auth import current_user, is_admin
 from app.config import CALENDAR_FEED_TOKEN
 from app.ical_service import build_ics, local_to_utc
 from app.utils import (FLIGHT_DIRECTION_ICONS, driver_color, flight_direction_from_name, flight_label,
-                       flight_summary, fmt_hours_minutes, legs_time_summary, now_paris,
-                       service_time_range)
+                       flight_summary, fmt_hours_minutes, fmt_time, legs_time_summary, now_paris,
+                       pickup_dropoff_label, pickup_dropoff_times, service_time_range)
 
 bp = Blueprint("planning", __name__, url_prefix="/planning")
 
@@ -38,6 +38,7 @@ def _build_event(mission, drivers_by_id):
 
     driver = drivers_by_id.get(mission["driver_id"])
     driver_name = f"{mission['driver_last_name']} {mission['driver_first_name']}"
+    pickup, dropoff = pickup_dropoff_times(mission.get("stops"))
     # Sens du vol : enregistré, à défaut la lettre A/R du nom (les arrêts
     # chargés ici n'ont que leur type et leur heure).
     direction = mission.get("flight_direction") or flight_direction_from_name(mission.get("mission_name"))
@@ -53,13 +54,20 @@ def _build_event(mission, drivers_by_id):
         "driver_label": driver_name + (" *" if mission["status"] == "brouillon" else ""),
         "color": driver_color(driver or {"id": mission["driver_id"]}),
         "vehicle": " + ".join(vehicles),
-        # Vol de la mission, une ligne de plus : « AF 1234 - 14h30 » (numéro
-        # et heure du vol), avec l'icône du sens. Vide si la mission n'en a pas.
+        # Deux lignes de plus sur chaque mission : le vol, « AF 1234 - 14h30 »
+        # (numéro et heure, avec l'icône du sens), et « 13h00 - 18h30 »
+        # (première prise en charge et dernière dépose du Billet Collectif,
+        # sans les mots). Vides si la mission n'en dit rien.
         "flight": flight_label(mission.get("flight_number"), mission.get("flight_time")),
         "flight_icon": FLIGHT_DIRECTION_ICONS.get(direction, "✈"),
         # La phrase entière (sens, ville) : infobulle et flux iCalendar.
         "flight_text": flight_summary(mission.get("flight_number"), mission.get("flight_time"),
                                       direction, mission.get("flight_city")),
+        "pickup_dropoff": pickup_dropoff_label(pickup, dropoff),
+        # La même chose en clair : infobulle et flux iCalendar.
+        "pickup_dropoff_text": " - ".join(
+            part for part in (f"Prise en charge {fmt_time(pickup)}" if pickup else "",
+                              f"Dépose {fmt_time(dropoff)}" if dropoff else "") if part),
         "status": mission["status"],
         "date": mission["mission_date"],
         "url": url_for("missions.detail_mission", mission_id=mission["id"]),
@@ -217,7 +225,7 @@ def calendar_view():
 # courte reste lisible. Le surplus est hachuré (la durée réelle se lit
 # toujours), et compte pour l'empilement — deux étiquettes ne se
 # recouvrent jamais.
-TIMELINE_MIN_MINUTES = 150
+TIMELINE_MIN_MINUTES = 180
 
 
 def _timeline_rows(week_days, events):
@@ -294,6 +302,8 @@ def _ics_description(mission, event):
         parts.append(f"Véhicule : {event['vehicle']}")
     if event.get("flight_text"):
         parts.append(event["flight_text"])
+    if event.get("pickup_dropoff_text"):
+        parts.append(event["pickup_dropoff_text"])
     if mission.get("client_name"):
         parts.append(f"Client : {mission['client_name']}")
     if mission.get("motif"):

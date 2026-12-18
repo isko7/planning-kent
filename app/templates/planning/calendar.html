@@ -12,7 +12,14 @@
       <h1>Planning</h1>
       <div class="week-title">Semaine {{ week_number }} — du {{ monday | fmt_week_range }}</div>
     </div>
-    <div class="page-head__actions">
+    {# Téléphone : les boutons ci-dessous (vue, Planning v2, partage) sont
+       repliés derrière ce bouton, pour que le planning arrive plus vite à
+       l'écran. Masqué sur les écrans plus larges (planning.js, style.css). #}
+    <button type="button" class="btn btn--secondary planning-actions-toggle" id="planning-actions-toggle"
+            aria-expanded="false" aria-controls="planning-actions">
+      <span aria-hidden="true">☰</span> Options du planning <span class="planning-actions-toggle__chevron" aria-hidden="true">▾</span>
+    </button>
+    <div class="page-head__actions planning-actions" id="planning-actions">
       {# Téléphone : l'agenda (liste par jour) est la vue par défaut ; ce
          bouton bascule sur la vraie grille hebdomadaire, qui défile
          horizontalement. Masqué sur les écrans larges, où la grille est
@@ -155,6 +162,7 @@
           <span class="planning-chip__meta">{{ ev.driver_label }}</span>
           {% if ev.vehicle %}<span class="planning-chip__vehicle">{{ ev.vehicle }}</span>{% endif %}
           {% if ev.flight %}<span class="planning-chip__line" title="{{ ev.flight_text }}">{{ ev.flight_icon }} {{ ev.flight }}</span>{% endif %}
+          {% if ev.pickup_dropoff %}<span class="planning-chip__line" title="{{ ev.pickup_dropoff_text }}">{{ ev.pickup_dropoff }}</span>{% endif %}
         </a>
         <a class="planning-eye" href="{{ ev.pdf_url }}" target="_blank" rel="noopener"
            data-pdf-preview data-pdf-title="Aperçu PDF — {{ ev.title }}"

@@ -711,6 +711,34 @@ def flight_label(number, time):
     return " - ".join(part for part in ((number or "").strip(), fmt_time(time or "")) if part)
 
 
+def pickup_dropoff_times(stops):
+    """Heure de prise en charge et heure de dépose d'une mission, d'après les
+    arrêts du Billet Collectif (dans leur ordre) : la première prise en
+    charge horodatée et la dernière dépose horodatée — tout le monde est
+    à bord de la première à la seconde. (None, None) sans arrêt horodaté ;
+    l'une des deux peut manquer (que des déposes, par exemple)."""
+    pickup = dropoff = None
+    for stop in stops or []:
+        time = normalize_time((stop.get("stop_time") or "").strip())
+        if not is_valid_time(time):
+            continue
+        if stop.get("stop_type") == "prise_en_charge":
+            pickup = pickup or time
+        elif stop.get("stop_type") == "depose":
+            dropoff = time
+    return pickup, dropoff
+
+
+def pickup_dropoff_label(pickup, dropoff):
+    """« 13h00 - 18h30 » pour le planning : heure de prise en charge, puis
+    heure de dépose, sans les mots. L'une seule garde son côté du tiret
+    (« 13h00 - » : prise en charge ; « - 18h30 » : dépose) ; '' sans
+    aucune."""
+    if not pickup and not dropoff:
+        return ""
+    return " - ".join([fmt_time(pickup) if pickup else "", fmt_time(dropoff) if dropoff else ""]).strip()
+
+
 def shuttle_number(value):
     """Le champ « Numéro de navette » ne contient que le numéro ('3'), mais
     on tolère une saisie du type 'Navette 3' pour ne pas afficher

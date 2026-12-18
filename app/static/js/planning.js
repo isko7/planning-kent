@@ -3,6 +3,10 @@
 // donc fonctionne même si ce script échoue à charger.
 (function () {
   var HOUR_HEIGHT = 48; // px par heure, doit rester en phase avec le CSS
+  // Largeur minimale d'une mission dans la grille : les jours où des
+  // missions se chevauchent s'élargissent d'autant (la grille défile alors
+  // de côté) plutôt que d'écraser chaque bloc en une colonne illisible.
+  var MIN_EVENT_WIDTH = 112;
 
   function toMinutes(hhmm) {
     var parts = hhmm.split(":");
@@ -35,12 +39,17 @@
   // Empile les missions qui se chevauchent en colonnes côte à côte (façon
   // Google Calendar) : composantes connexes par intervalle, puis
   // coloration gloutonne des colonnes à l'intérieur de chaque composante.
+  //
+  // Un bloc montre tout ce qu'il a à dire : s'il lui faut plus de hauteur
+  // que sa durée, il grandit, et `_fit` (fin, en minutes, de la place qu'il
+  // occupe vraiment) entre dans le calcul — un bloc agrandi pousse ses
+  // voisins sur une autre colonne au lieu de les recouvrir.
   function layoutDay(dayEvents) {
     // span_start_min / span_end_min = la portion de la mission qui tombe
     // dans CE jour-là (le serveur a déjà découpé les missions de nuit).
     dayEvents.forEach(function (ev) {
       ev._start = ev.span_start_min;
-      ev._end = Math.max(ev.span_end_min, ev._start + 15);
+      ev._end = Math.max(ev.span_end_min, ev._start + 15, ev._fit || 0);
     });
     dayEvents.sort(function (a, b) { return a._start - b._start; });
 
@@ -67,15 +76,18 @@
     });
   }
 
-  // La ligne du vol ajoutée à chaque mission (« 🛬 AF 1234 - 14h30 »,
-  // l'icône du sens), seulement si la mission en a un.
+  // Les deux lignes ajoutées à chaque mission : le vol (« 🛬 AF 1234 -
+  // 14h30 », l'icône du sens) et l'heure de prise en charge et de dépose
+  // (« 13h00 - 18h30 », sans les mots), chacune seulement si la mission la
+  // renseigne.
   function extraLines(ev, className) {
-    return ev.flight ? '<span class="' + className + '">' + escapeHtml((ev.flight_icon || "✈") + " " + ev.flight) + "</span>" : "";
+    return (ev.flight ? '<span class="' + className + '">' + escapeHtml((ev.flight_icon || "✈") + " " + ev.flight) + "</span>" : "")
+      + (ev.pickup_dropoff ? '<span class="' + className + '">' + escapeHtml(ev.pickup_dropoff) + "</span>" : "");
   }
 
   // Infobulle d'un bloc : tout ce qu'il dit, même quand sa hauteur le coupe.
   function tooltip(ev) {
-    return [ev.title, ev.driver_label, ev.vehicle, ev.flight_text]
+    return [ev.title, ev.driver_label, ev.vehicle, ev.flight_text, ev.pickup_dropoff_text]
       .filter(Boolean).join(" — ");
   }
 
@@ -108,24 +120,19 @@
       if (ev.all_day) { allDay.push(ev); return; }
       (timed[ev.date] = timed[ev.date] || []).push(ev);
     });
-    Object.keys(timed).forEach(function (d) { layoutDay(timed[d]); });
-
-    document.querySelectorAll(".planning-grid__daycol").forEach(function (col) {
+    gridDays = [];
+    document.querySelectorAll(".planning-grid__daycol").forEach(function (col, index) {
       var date = col.getAttribute("data-date");
-      (timed[date] || []).forEach(function (ev) {
+      var day = { col: col, index: index, events: timed[date] || [] };
+      gridDays.push(day);
+      day.events.forEach(function (ev) {
         var a = document.createElement("div");
         a.className = "planning-event"
           + (ev.continues_next_day ? " planning-event--continues" : "")
           + (ev.continued_from_previous_day ? " planning-event--continued" : "");
         a.title = tooltip(ev);
-        var top = (ev._start / 60) * HOUR_HEIGHT;
-        var height = Math.max(18, ((ev._end - ev._start) / 60) * HOUR_HEIGHT);
-        var widthPct = 100 / ev._cols;
-        a.style.top = top + "px";
-        a.style.height = height + "px";
-        a.style.left = (ev._col * widthPct) + "%";
-        a.style.width = "calc(" + widthPct + "% - 3px)";
         a.style.background = ev.color;
+        ev._el = a;
         a.innerHTML =
           '<a class="planning-event__open" href="' + escapeHtml(ev.url) + '">' +
           '<span class="planning-event__time">' + escapeHtml(timeLabel(ev)) + "</span>" +
@@ -140,6 +147,7 @@
         col.appendChild(a);
       });
     });
+    layoutGrid();
 
     var anyAllDay = false;
     allDay.forEach(function (ev) {
@@ -173,6 +181,80 @@
     // La grille n'a plus d'ascenseur propre (c'est la page qui défile) :
     // rien à repositionner au chargement, et surtout pas la page elle-même,
     // qui escamoterait l'en-tête et les filtres.
+  }
+
+  // ------------------------------------------- placement dans la grille
+  var gridDays = [];
+
+  function gridVisible() {
+    var grid = document.getElementById("planning-grid");
+    return !!grid && grid.getClientRects().length > 0;
+  }
+
+  function columnsFrozen() {
+    var grid = document.getElementById("planning-grid");
+    return !!grid && grid.classList.contains("is-frozen");
+  }
+
+  // Largeur de chaque jour : au moins MIN_EVENT_WIDTH par mission qui se
+  // chevauche (un jour calme, une seule), le reste de la place partagé
+  // également. Les trois rangées
+  // (jours, journée entière, heures) reçoivent la même largeur. Une
+  // largeur réglée à la main (poignée) n'est pas touchée.
+  function sizeDayColumns() {
+    if (columnsFrozen()) return;
+    gridDays.forEach(function (day) {
+      var cols = day.events.reduce(function (n, ev) { return Math.max(n, ev._cols || 1); }, 1);
+      columnCells(day.index).forEach(function (cell) {
+        cell.style.flex = "1 0 " + (cols * MIN_EVENT_WIDTH) + "px";
+      });
+    });
+  }
+
+  function placeDay(day) {
+    day.events.forEach(function (ev) {
+      var a = ev._el;
+      var widthPct = 100 / ev._cols;
+      a.style.top = (ev._start / 60) * HOUR_HEIGHT + "px";
+      // Au moins la durée de la mission ; plus si son contenu le demande.
+      a.style.height = "auto";
+      a.style.minHeight = Math.max(18, ((ev.span_end_min - ev._start) / 60) * HOUR_HEIGHT) + "px";
+      a.style.left = (ev._col * widthPct) + "%";
+      a.style.width = "calc(" + widthPct + "% - 3px)";
+    });
+  }
+
+  // Place toutes les missions : colonnes selon les horaires, puis selon la
+  // hauteur réelle des blocs, jusqu'à ce que plus rien ne bouge (deux ou
+  // trois passes suffisent). Grille masquée (vue agenda) : placement selon
+  // les horaires seulement, repris quand elle s'affiche.
+  function layoutGrid() {
+    var measurable = gridVisible();
+    gridDays.forEach(function (day) { day.events.forEach(function (ev) { ev._fit = 0; }); });
+    for (var pass = 0; pass < 4; pass++) {
+      gridDays.forEach(function (day) { layoutDay(day.events); });
+      sizeDayColumns();
+      gridDays.forEach(placeDay);
+      if (!measurable) break;
+      var moved = false;
+      gridDays.forEach(function (day) {
+        day.events.forEach(function (ev) {
+          var fit = ev._start + (ev._el.offsetHeight + 3) / HOUR_HEIGHT * 60;
+          if (Math.abs(fit - (ev._fit || 0)) > 1) moved = true;
+          ev._fit = fit;
+        });
+      });
+      if (!moved) break;
+    }
+    // Un bloc agrandi en fin de journée allonge la grille plutôt que d'être
+    // coupé par le bas.
+    var bottom = 24 * HOUR_HEIGHT;
+    if (measurable) {
+      gridDays.forEach(function (day) {
+        day.events.forEach(function (ev) { bottom = Math.max(bottom, ev._el.offsetTop + ev._el.offsetHeight + 4); });
+      });
+    }
+    gridDays.forEach(function (day) { day.col.style.height = bottom + "px"; });
   }
 
   function copyText(text, button) {
@@ -251,6 +333,7 @@
       document.body.classList.toggle("planning-view-grid", view === "grid");
       document.body.classList.toggle("planning-view-agenda", view === "agenda");
       btn.setAttribute("aria-pressed", view === "grid" ? "true" : "false");
+      if (view === "grid") layoutGrid();
       // Le bouton annonce la vue vers laquelle il bascule.
       label.textContent = view === "grid" ? "📋 Vue agenda" : "📅 Vue calendrier";
     }
@@ -296,6 +379,8 @@
   // leur largeur du moment : sans cela, élargir l'une rétrécirait les
   // autres au lieu d'allonger la grille.
   function freezeColumns(count) {
+    var grid = document.getElementById("planning-grid");
+    if (grid) grid.classList.add("is-frozen");
     for (var i = 0; i < count; i++) {
       var cells = columnCells(i);
       if (!cells.length) continue;
@@ -305,9 +390,12 @@
   }
 
   function resetColumns() {
+    var grid = document.getElementById("planning-grid");
+    if (grid) grid.classList.remove("is-frozen");
     document.querySelectorAll(".planning-grid__row").forEach(function (row) {
       Array.prototype.slice.call(row.children, 1).forEach(function (cell) { cell.style.flex = ""; });
     });
+    layoutGrid();
   }
 
   function initColumnResize() {
@@ -342,6 +430,7 @@
           handle.removeEventListener("pointerup", onEnd);
           handle.removeEventListener("pointercancel", onEnd);
           grid.classList.remove("is-resizing");
+          layoutGrid();  // la hauteur des blocs suit leur nouvelle largeur
         }
         handle.addEventListener("pointermove", onMove);
         handle.addEventListener("pointerup", onEnd);
@@ -359,8 +448,29 @@
     if (col) grid.scrollLeft = Math.max(0, col.offsetLeft - 60);
   }
 
+  // Téléphone : « Options du planning » ouvre ou ferme le volet des boutons
+  // (vue, Planning v2, partage). Fermé à chaque chargement de page.
+  function initActionsToggle() {
+    var btn = document.getElementById("planning-actions-toggle");
+    var panel = document.getElementById("planning-actions");
+    if (!btn || !panel) return;
+    btn.addEventListener("click", function () {
+      var open = !panel.classList.contains("is-open");
+      panel.classList.toggle("is-open", open);
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+  }
+
   renderGrid();
+  initActionsToggle();
   initColumnResize();
+  // Largeur de fenêtre changée (rotation du téléphone…) : les blocs n'ont
+  // plus la même hauteur.
+  var resizeTimer = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(layoutGrid, 150);
+  });
   initSharePanel();
   initViewToggle();
 })();
