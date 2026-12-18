@@ -320,16 +320,28 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   n'est actif. Dans la grille, la largeur d'un jour s'ajuste en tirant le
   bord de son en-tête (au doigt comme à la souris) ; les colonnes reprennent
   des largeurs égales au rechargement, au changement de semaine, ou d'un
-  double-clic sur la poignée. Une mission qui a un vol porte une ligne de
-  plus : « 🛬 AF 1234 - 14h30 » (icône du sens, numéro, heure) ; le flux
-  iCalendar reprend la phrase complète du vol dans sa description.
+  double-clic sur la poignée. Chaque mission porte deux lignes de plus :
+  son vol, « 🛬 AF 1234 - 14h30 » (icône du sens, numéro, heure), et
+  « 13h00 - 18h30 », l'heure de la première prise en charge et de la
+  dernière dépose du Billet Collectif (sans les mots, pour tenir dans un
+  bloc) ; le flux iCalendar reprend la phrase du vol et « Prise en charge
+  13h00 - Dépose 18h30 » dans sa description. **Rien n'est coupé** : dans
+  la grille, un bloc prend au moins la hauteur de sa durée, et davantage si
+  son contenu le demande (les blocs voisins se décalent, `planning.js`) ;
+  un jour où des missions se chevauchent s'élargit d'autant
+  (`MIN_EVENT_WIDTH` par mission), la grille défilant alors de côté, avec
+  la colonne des heures fixée à gauche. Sur téléphone, les boutons « Vue
+  calendrier / agenda », « Planning v2 » et « Partager le calendrier »
+  sont repliés derrière **« ☰ Options du planning »** ; « Filtres » reste
+  visible.
   **Planning v2** (à l'essai, bouton « 🧪 Planning v2 ») : les axes échangés,
   **un jour par ligne et les heures de 00h à 24h en colonnes**, sur toute la
   largeur de l'écran. Les missions qui se chevauchent ne se partagent plus
   la largeur d'une colonne : elles s'empilent en sous-lignes, chacune avec
-  la largeur de sa durée et toutes ses informations lisibles. Une mission
-  courte est élargie pour rester lisible (la partie ajoutée est hachurée,
-  `planning.TIMELINE_MIN_MINUTES`). Mêmes filtres, mêmes droits (un
+  la largeur de sa durée et toutes ses informations lisibles — chaque ligne
+  passe à la ligne au lieu d'être coupée, la sous-ligne grandit. Une
+  mission courte est élargie à trois heures pour rester lisible (la partie
+  ajoutée est hachurée, `planning.TIMELINE_MIN_MINUTES`). Mêmes filtres, mêmes droits (un
   chauffeur n'y voit que ses missions), même œil d'aperçu du PDF ; tout est
   placé côté serveur (grille CSS d'une colonne par minute), sans script. Sur
   téléphone, la frise défile de côté et s'ouvre sur la première mission de
@@ -339,6 +351,25 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   Google Agenda (le chemin à suivre aussi pour Samsung Calendar et les autres
   agendas Android, via le compte Google du téléphone), Calendrier iPhone, et
   le fichier .ics à ouvrir tel quel. Voir `CALENDAR_FEED_TOKEN`.
+- **Suivi de vol** (menu du même nom, administrateurs et chauffeurs,
+  `app/routes/tracking.py`, `app/flight_tracking.py`) : un vol par son
+  **numéro et sa date**, ou les **arrivées / départs d'un aéroport**
+  (code, nom parisien ou ville ; raccourcis Roissy-CDG, Orly, Beauvais)
+  d'une heure avant à trois heures après l'heure choisie, avec « Plus tôt »
+  / « Plus tard ». La fiche d'un vol commence par deux boutons, **« Voir
+  sur Paris Aéroport »** (vols de Roissy et d'Orly) et **« Voir sur
+  Flightradar24 »**, puis montre tout ce que la source donne : statut,
+  heure prévue, révisée ou estimée, et réelle (piste) de chaque côté,
+  retard, terminal, porte, enregistrement, tapis à bagages, piste, avion et
+  immatriculation, distance, durée, altitude et vitesse en vol, heure de
+  mise à jour. Tableau d'un aéroport : un vol par ligne (heure, vol,
+  provenance ou destination, statut, terminal et porte, tapis ou
+  enregistrement), qui mène à son suivi détaillé. AeroDataBox d'abord,
+  AirLabs en secours ; réponses gardées deux minutes. Formulaires en GET :
+  un résultat se garde en favori et « ↻ Actualiser » le recharge. La fiche
+  d'une mission qui a un vol y mène (« 📡 Suivi de vol »), et **les emails
+  au chauffeur** (ordre de mission, « Envoyer l'itinéraire ») portent,
+  après l'itinéraire, un bloc « Suivi du vol » avec les deux mêmes boutons.
 - **Plan de Ramassage** (écran indépendant, ouvert aux administrateurs et aux comptes « plan de ramassage ») :
   une liste d'adresses saisies dans n'importe quel ordre — avec la même
   recherche d'adresse que les arrêts du BC — qu'un bouton remet dans l'ordre
@@ -817,6 +848,7 @@ app/
   places.py            adresses prédéfinies : nom de lieu -> coordonnées
                        GPS ou adresse (pour routing.py et le navigateur)
   flights.py           vols : recherche (AeroDataBox, puis AirLabs), lien de suivi Paris Aéroport
+  flight_tracking.py   vols : page « Suivi de vol » (un vol, tableau d'un aéroport)
   aerodatabox.py       vols : première source, AeroDataBox
   utils.py             formats de date/heure en français
   routes/              blueprints Flask (pwa.py : application installable)

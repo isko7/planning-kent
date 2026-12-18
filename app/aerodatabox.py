@@ -93,13 +93,13 @@ def _headers():
     return headers
 
 
-def _get(path, params):
+def _get(path, params, ttl=CACHE_SECONDS):
     """Corps JSON de la réponse (None si vide : 204 ou 404). Lève
     AeroDataBoxError avec un message lisible ; la clé n'apparaît dans aucun
-    message."""
+    message. `ttl` : durée de vie de la réponse en mémoire, en secondes."""
     key = (path, tuple(sorted(params.items())))
     cached = _cache.get(key)
-    if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
+    if cached and time.monotonic() - cached[0] < ttl:
         return cached[1]
     url = f"{AERODATABOX_API_URL}{path}?{urllib.parse.urlencode(params)}"
     try:
@@ -234,3 +234,33 @@ def _movement_flight(raw, iata, arriving):
     flight["departure"], flight["arrival"] = (there, here) if arriving else (here, there)
     flight["route"] = f"{flight['departure']['airport']}-{flight['arrival']['airport']}"
     return flight
+
+
+# ------------------------------------------- réponses brutes (suivi de vol)
+# La page « Suivi de vol » (app/flight_tracking.py) montre tout ce que
+# l'API donne : elle lit les réponses telles quelles, gardées moins
+# longtemps (le statut d'un vol change vite).
+TRACKING_CACHE_SECONDS = 2 * 60
+
+
+def raw_flights_by_number(code, date_iso):
+    """Les tronçons du vol `code` à cette date locale, tels qu'AeroDataBox les
+    donne (avec la position de l'avion en vol). Liste, vide sinon."""
+    data = _get(f"/flights/number/{urllib.parse.quote(code)}/{date_iso}",
+                {"withAircraftImage": "false", "withLocation": "true", "dateLocalRole": "Both"},
+                ttl=TRACKING_CACHE_SECONDS)
+    return [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
+
+
+def raw_airport_flights(iata, start, end, direction):
+    """Les arrivées (« Arrival »), départs (« Departure ») ou les deux
+    (« Both ») de l'aéroport entre `start` et `end` (datetime locaux, 12 h
+    d'écart au plus), avec l'aéroport d'en face. {"arrivals", "departures"}."""
+    fmt = "%Y-%m-%dT%H:%M"
+    data = _get(f"/flights/airports/iata/{iata}/{start.strftime(fmt)}/{end.strftime(fmt)}",
+                {"direction": direction, "withLeg": "true", "withCancelled": "true",
+                 "withCodeshared": "false", "withCargo": "false", "withPrivate": "false",
+                 "withLocation": "false"},
+                ttl=TRACKING_CACHE_SECONDS)
+    data = data if isinstance(data, dict) else {}
+    return {k: [r for r in (data.get(k) or []) if isinstance(r, dict)] for k in ("arrivals", "departures")}

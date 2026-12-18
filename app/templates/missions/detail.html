@@ -166,6 +166,11 @@
           <a href="{{ flight.url }}" target="_blank" rel="noopener" class="btn btn--ghost btn--sm"
              title="Suivre ce vol sur le site de Paris Aéroport">Suivi Paris Aéroport ↗</a>
           {% endif %}
+          {% if mission.flight_number %}
+          {# Page « Suivi de vol » : statut, horaires, terminal, porte, tapis. #}
+          <a href="{{ url_for('tracking.index', mode='vol', numero=mission.flight_number | replace(' ', ''), date=mission.mission_date) }}"
+             class="btn btn--ghost btn--sm" title="Statut, horaires, terminal, porte et tapis à bagages du vol">📡 Suivi de vol</a>
+          {% endif %}
           {% if is_admin and mission.flight_number %}
           {# Statut du vol tel qu'annoncé (retard…) : rien n'est enregistré. #}
           <button type="button" class="btn btn--ghost btn--sm" data-flight-check

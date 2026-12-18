@@ -16,6 +16,7 @@ from app.pdf_service import (
 )
 from app.email_service import (send_mission_email, send_bulk_email,
                                send_followup_email, EmailError)
+from app.flight_tracking import flightradar24_url
 from app.flights import FlightLookupError, lookup_flight, paris_aeroport_flight_url, search_flights
 from app.places import (find_place, mission_points, mission_points_for_page,
                         parse_coordinates, place_key, places_for_page, stop_parts)
@@ -1168,6 +1169,24 @@ def _itinerary_lines(mission):
     return lignes
 
 
+def _flight_lines(mission):
+    """Le bloc « Suivi du vol » d'un email au chauffeur, juste après
+    l'itinéraire : la fiche du vol sur Paris Aéroport (Roissy et Orly
+    seulement) et sur Flightradar24. Mises en forme par
+    email_service._body_to_html — deux boutons côte à côte. Liste vide sans
+    numéro de vol."""
+    number = (mission.get("flight_number") or "").strip()
+    fr24 = flightradar24_url(number)
+    if not fr24:
+        return []
+    display = _flight_display(mission) or {}
+    lignes = [f"Suivi du vol {normalize_flight_number(number) or number} :"]
+    if display.get("url"):
+        lignes.append(f"Suivre sur Paris Aéroport : {display['url']}")
+    lignes += [f"Voir sur Flightradar24 : {fr24}", ""]
+    return lignes
+
+
 def _driver_email_defaults(mission):
     """Objet / corps de l'email envoyé au chauffeur d'une mission. Partagé
     entre l'envoi unitaire (page de rédaction) et l'envoi groupé « chaque
@@ -1189,6 +1208,8 @@ def _driver_email_defaults(mission):
     # « Envoyer l'itinéraire » de la fiche mission, lui, ne s'en soucie pas.
     if mission["driver"].get("send_itinerary"):
         lignes += _itinerary_lines(mission)
+    # Puis le suivi du vol, s'il y en a un.
+    lignes += _flight_lines(mission)
     lignes += ["Cordialement,", COMPANY["name"]]
     return subject, chr(10).join(lignes)
 
@@ -1418,7 +1439,7 @@ def send_itinerary(mission_id):
     lignes = [
         f"Bonjour {driver['first_name']},", "",
         f"Voici l'itinéraire de votre mission du {label}.", "",
-    ] + itineraire + ["Cordialement,", COMPANY["name"]]
+    ] + itineraire + _flight_lines(mission) + ["Cordialement,", COMPANY["name"]]
     body = chr(10).join(lignes)
     try:
         send_followup_email(

@@ -85,6 +85,13 @@ _ITINERARY_LINE_RE = re.compile(r"^Itin[ée]raire\s*:\s*(\S+)$")
 # garde en clair, faute de pouvoir rendre quoi que ce soit cliquable.
 _WAZE_LINE_RE = re.compile(r"^(.+?)\s*:\s*(https://\S*waze\.com/\S+)$")
 
+# Lignes « Suivre sur Paris Aéroport : <lien> » et « Voir sur
+# Flightradar24 : <lien> » du bloc « Suivi du vol » (missions.py:
+# _flight_lines), après l'itinéraire : en HTML, deux boutons côte à côte,
+# libellés par le début de la ligne.
+_FLIGHT_LINK_RE = re.compile(
+    r"^(.+?)\s*:\s*(https://(?:www\.)?(?:parisaeroport\.fr|flightradar24\.com)/\S+)$")
+
 
 class EmailError(Exception):
     pass
@@ -102,6 +109,10 @@ _STYLE_BOUTON = ("display:inline-block;padding:11px 18px;background:#d6293a;colo
 _STYLE_TITRE = "margin:26px 0 10px;font-weight:bold;"
 _STYLE_ARRET = ("display:block;padding:12px 14px;background:#f5f6f8;border:1px solid #dcdfe4;"
                 "border-radius:6px;color:#1d63d8;text-decoration:none;font-weight:bold;")
+# Boutons de suivi du vol : bleu (Paris Aéroport), sombre (Flightradar24),
+# pour ne pas se confondre avec le bouton rouge de l'itinéraire.
+_STYLE_BOUTON_VOL = ("display:inline-block;margin:0 8px 8px 0;padding:11px 18px;color:#ffffff;"
+                     "text-decoration:none;border-radius:6px;font-weight:bold;background:{fond};")
 
 
 def _paragraphe(lignes, apres_bloc=False):
@@ -125,6 +136,8 @@ def _body_to_html(body):
     # Vrai quand le dernier élément posé est un bouton, un intertitre ou
     # une pastille d'arrêt : le paragraphe suivant s'en écarte un peu.
     apres_bloc = [False]
+    # Rang du bloc des boutons de vol en cours, pour y ajouter le suivant.
+    bloc_vol = [None]
 
     def vider():
         """Le texte en attente devient un paragraphe par groupe de lignes
@@ -158,6 +171,22 @@ def _body_to_html(body):
             apres_bloc[0] = True
             continue
 
+        m = _FLIGHT_LINK_RE.match(nue)
+        if m:
+            vider()
+            label = html.escape(m.group(1))
+            url = html.escape(m.group(2), quote=True)
+            fond = "#1d63d8" if "parisaeroport" in m.group(2) else "#17181c"
+            bouton = f'<a href="{url}" style="{_STYLE_BOUTON_VOL.format(fond=fond)}">{label}</a>'
+            # Les deux boutons dans le même bloc : côte à côte.
+            if bloc_vol[0] is not None and bloc_vol[0] == len(blocs) - 1:
+                blocs[-1] = blocs[-1][:-len("</div>")] + bouton + "</div>"
+            else:
+                blocs.append(f'<div style="margin:0 0 6px;">{bouton}</div>')
+                bloc_vol[0] = len(blocs) - 1
+            apres_bloc[0] = True
+            continue
+
         m = _WAZE_LINE_RE.match(nue)
         if m:
             vider()
@@ -171,7 +200,7 @@ def _body_to_html(body):
         # Ligne d'introduction de la liste des arrêts : reconnue à ce qui la
         # suit, pour ne pas figer sa formulation ici.
         suivante = lignes[i + 1].strip() if i + 1 < len(lignes) else ""
-        if nue.endswith(":") and _WAZE_LINE_RE.match(suivante):
+        if nue.endswith(":") and (_WAZE_LINE_RE.match(suivante) or _FLIGHT_LINK_RE.match(suivante)):
             vider()
             blocs.append(f'<div style="{_STYLE_TITRE}">{html.escape(nue.rstrip(":").strip())}</div>')
             apres_bloc[0] = True

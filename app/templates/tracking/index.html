@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+{% block title %}Suivi de vol{% endblock %}
+{# Suivi de vol (app/routes/tracking.py) : un vol par son numéro, ou le
+   tableau des arrivées / départs d'un aéroport. Formulaires en GET : un
+   résultat a sa propre adresse, que « Actualiser » recharge. #}
+
+{% macro delay_text(minutes) -%}
+  {%- if minutes is none -%}—
+  {%- elif minutes >= 5 -%}+{{ (minutes // 60) ~ 'h' ~ '%02d' % (minutes % 60) if minutes >= 60 else minutes ~ ' min' }}
+  {%- elif minutes <= -5 -%}{{ -minutes }} min d'avance
+  {%- else -%}À l'heure
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro delay_class(minutes) -%}
+  {%- if minutes is none -%}
+  {%- elif minutes >= 15 -%}is-late
+  {%- elif minutes >= 5 -%}is-slight
+  {%- else -%}is-ontime
+  {%- endif -%}
+{%- endmacro %}
+
+{# Une ligne du détail, seulement si la source la donne. #}
+{% macro fact(label, value, strong=False) -%}
+  {%- if value -%}<dt>{{ label }}</dt><dd>{% if strong %}<strong>{{ value }}</strong>{% else %}{{ value }}{% endif %}</dd>{%- endif -%}
+{%- endmacro %}
+
+{# Une case des informations générales (avion, distance…), si elle a une valeur. #}
+{% macro box(label, value) -%}
+  {%- if value -%}<div class="ft-fact"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{%- endif -%}
+{%- endmacro %}
+
+{% set plane_icon %}<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>{% endset %}
+
+{% block content %}
+  <div class="page-head">
+    <div>
+      <h1>Suivi de vol</h1>
+      <div class="sub">Statut, horaires, terminal et porte d'un vol — ou les arrivées et départs d'un aéroport.</div>
+    </div>
+  </div>
+
+  <div class="card ft-search">
+    <nav class="ft-tabs" aria-label="Type de recherche">
+      <a class="ft-tab{{ ' is-active' if mode == 'vol' }}" href="{{ url_for('tracking.index', mode='vol') }}"
+         {{ 'aria-current="page"' | safe if mode == 'vol' }}>✈ Par numéro de vol</a>
+      <a class="ft-tab{{ ' is-active' if mode == 'aeroport' }}" href="{{ url_for('tracking.index', mode='aeroport') }}"
+         {{ 'aria-current="page"' | safe if mode == 'aeroport' }}>🛬 Par aéroport</a>
+    </nav>
+
+    {% if mode == 'vol' %}
+    <form method="get" action="{{ url_for('tracking.index') }}" class="ft-form">
+      <input type="hidden" name="mode" value="vol">
+      <div class="field ft-form__grow">
+        <label for="ft-numero">Numéro de vol</label>
+        <input type="text" id="ft-numero" name="numero" value="{{ form.numero }}" placeholder="ex. AF 1234"
+               autocapitalize="characters" autocomplete="off" spellcheck="false" required>
+      </div>
+      <div class="field">
+        <label for="ft-date">Date</label>
+        <input type="date" id="ft-date" name="date" value="{{ form.date }}">
+      </div>
+      <button type="submit" class="btn btn--primary">Suivre ce vol</button>
+    </form>
+    {% else %}
+    <form method="get" action="{{ url_for('tracking.index') }}" class="ft-form">
+      <input type="hidden" name="mode" value="aeroport">
+      <div class="field ft-form__grow">
+        <label for="ft-aeroport">Aéroport</label>
+        <input type="text" id="ft-aeroport" name="aeroport" value="{{ form.aeroport }}"
+               placeholder="Code (CDG, ORY, RAK…) ou ville" autocomplete="off" spellcheck="false" required>
+      </div>
+      <fieldset class="field ft-direction">
+        <legend>Vols</legend>
+        <div class="ft-direction__options">
+          <label><input type="radio" name="sens" value="{{ arrivals }}" {{ 'checked' if form.sens == arrivals }}> 🛬 Arrivées</label>
+          <label><input type="radio" name="sens" value="{{ departures }}" {{ 'checked' if form.sens == departures }}> 🛫 Départs</label>
+        </div>
+      </fieldset>
+      <div class="field">
+        <label for="ft-date">Date</label>
+        <input type="date" id="ft-date" name="date" value="{{ form.date }}">
+      </div>
+      <div class="field">
+        <label for="ft-heure">Vers</label>
+        <input type="text" id="ft-heure" name="heure" value="{{ form.heure }}" placeholder="14:00"
+               data-time autocomplete="off" class="ft-hour">
+      </div>
+      <button type="submit" class="btn btn--primary">Afficher les vols</button>
+    </form>
+    <div class="ft-quick">
+      <span class="muted">Accès rapide :</span>
+      {% for code, label in quick_airports %}
+      <a class="ft-chip{{ ' is-active' if board and board.airport.iata == code }}"
+         href="{{ url_for('tracking.index', mode='aeroport', aeroport=code, sens=form.sens, date=form.date, heure=form.heure) }}">{{ label }}</a>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  {% if error %}
+  <div class="flash flash--error">{{ error }}</div>
+  {% endif %}
+
+  {# ------------------------------------------------------- un vol #}
+  {% if result %}
+  {% if result.note %}<p class="ft-banner">{{ result.note }}</p>{% endif %}
+  {% for f in result.flights %}
+  {% set dep, arr = f.departure, f.arrival %}
+  <article class="ft-card">
+    <div class="ft-links">
+      {% if f.links.paris_aeroport %}
+      <a class="btn btn--primary" href="{{ f.links.paris_aeroport }}" target="_blank" rel="noopener">Voir sur Paris Aéroport ↗</a>
+      {% else %}
+      <span class="btn btn--secondary is-disabled" title="{{ f.links.paris_aeroport_reason }}" aria-disabled="true">Paris Aéroport : hors Roissy / Orly</span>
+      {% endif %}
+      {% if f.links.flightradar24 %}
+      <a class="btn btn--secondary" href="{{ f.links.flightradar24 }}" target="_blank" rel="noopener">Voir sur Flightradar24 ↗</a>
+      {% endif %}
+      <a class="btn btn--ghost ft-refresh" href="{{ refresh_url }}" title="Recharger les données du vol">↻ Actualiser</a>
+    </div>
+
+    <header class="ft-head">
+      <div>
+        <div class="ft-number">{{ f.number }}</div>
+        <div class="ft-airline">{{ f.airline or 'Compagnie inconnue' }}{% if f.callsign %} · indicatif {{ f.callsign }}{% endif %}</div>
+      </div>
+      <span class="ft-status ft-status--{{ f.tone }}">{{ f.status or 'Statut inconnu' }}</span>
+    </header>
+
+    <div class="ft-route">
+      {% for side, role in [(dep, 'Départ'), (arr, 'Arrivée')] %}
+      <div class="ft-end ft-end--{{ 'dep' if loop.first else 'arr' }}">
+        <div class="ft-role">{{ role }}</div>
+        <div class="ft-code">{{ side.airport or '—' }}</div>
+        <div class="ft-city">{{ side.city or side.name }}</div>
+        <div class="ft-time {{ delay_class(side.delay) }}">{{ side.best | fmt_time or '—' }}</div>
+        {% if side.scheduled and side.best != side.scheduled %}
+        <div class="ft-was">prévu <s>{{ side.scheduled | fmt_time }}</s></div>
+        {% endif %}
+        {% if side.date %}<div class="ft-date">{{ side.date | fmt_day_header }}</div>{% endif %}
+      </div>
+      {% if loop.first %}
+      <div class="ft-path" aria-hidden="true">
+        <div class="ft-path__line">
+          <span class="ft-path__done" style="width: {{ f.progress if f.progress is not none else (100 if f.tone == 'ok' else 0) }}%"></span>
+          <span class="ft-path__plane" style="left: {{ f.progress if f.progress is not none else (100 if f.tone == 'ok' else 0) }}%">{{ plane_icon }}</span>
+        </div>
+        {% if f.duration %}<div class="ft-path__label">{{ f.duration }}</div>{% endif %}
+      </div>
+      {% endif %}
+      {% endfor %}
+    </div>
+
+    {% if f.note %}<p class="ft-note">{{ f.note }}</p>{% endif %}
+
+    <div class="ft-sides">
+      {% for side, title, departing in [(dep, 'Départ', True), (arr, 'Arrivée', False)] %}
+      <section class="ft-side">
+        <h3>{{ title }} · {{ side.name or side.airport }}</h3>
+        <dl class="ft-dl">
+          {{ fact('Prévu', side.scheduled | fmt_time) }}
+          {{ fact(side.revised_label or 'Estimé', side.revised | fmt_time, True) }}
+          {{ fact('Décollage (piste)' if departing else 'Atterrissage (piste)', side.actual | fmt_time, True) }}
+          <dt>Retard</dt><dd><span class="ft-delay {{ delay_class(side.delay) }}">{{ delay_text(side.delay) }}</span></dd>
+          {{ fact('Terminal', side.terminal, True) }}
+          {{ fact('Porte', side.gate, True) }}
+          {% if departing %}{{ fact('Enregistrement', side.check_in) }}{% else %}{{ fact('Tapis bagages', side.baggage, True) }}{% endif %}
+          {{ fact('Piste', side.runway) }}
+          {{ fact('Aéroport', (side.airport ~ (' / ' ~ side.icao if side.icao else '') ~ (' · ' ~ side.country if side.country else '')) if side.airport) }}
+        </dl>
+      </section>
+      {% endfor %}
+    </div>
+
+    <dl class="ft-facts">
+      {{ box('Avion', [f.aircraft, f.registration] | select | join(' · ')) }}
+      {{ box('Distance', ('{:,}'.format(f.distance_km) | replace(',', ' ')) ~ ' km' if f.distance_km) }}
+      {{ box('Durée prévue', f.duration) }}
+      {% if f.position %}{{ box('En vol', [('{:,}'.format(f.position.altitude_m | int) | replace(',', ' ') ~ ' m d\'altitude') if f.position.altitude_m, ((f.position.speed_kmh | int) ~ ' km/h') if f.position.speed_kmh] | select | join(' · ')) }}{% endif %}
+      {{ box('Partage de code', f.codeshare) }}
+      {{ box('Mis à jour', f.updated) }}
+      {{ box('Source', f.source) }}
+    </dl>
+  </article>
+  {% endfor %}
+  {% endif %}
+
+  {# --------------------------------------------- tableau d'un aéroport #}
+  {% if board %}
+  {% set arriving = board.direction == arrivals %}
+  <section class="card ft-board">
+    <header class="ft-board__head">
+      <div>
+        <h2>{{ '🛬 Arrivées à' if arriving else '🛫 Départs de' }} {{ board.airport.name or board.airport.city or board.airport.iata }} <span class="muted">({{ board.airport.iata }})</span></h2>
+        <div class="sub">{{ board.date | fmt_day_header }}, de {{ board.start }} à {{ board.end }}{% if board.end_date != board.start_date %} (le lendemain){% endif %} · heures locales</div>
+      </div>
+      <div class="ft-board__nav">
+        <a class="btn btn--secondary btn--sm" href="{{ url_for('tracking.index', mode='aeroport', aeroport=board.airport.iata, sens=board.direction, date=board.earlier.date, heure=board.earlier.time) }}">← Plus tôt</a>
+        <a class="btn btn--ghost btn--sm" href="{{ refresh_url }}">↻</a>
+        <a class="btn btn--secondary btn--sm" href="{{ url_for('tracking.index', mode='aeroport', aeroport=board.airport.iata, sens=board.direction, date=board.later.date, heure=board.later.time) }}">Plus tard →</a>
+      </div>
+    </header>
+    {% if board.note %}<p class="ft-banner">{{ board.note }}</p>{% endif %}
+    {% if board.flights %}
+    <div class="ft-table" role="table" aria-label="Vols">
+      <div class="ft-row ft-row--head" role="row">
+        <span role="columnheader">Heure</span><span role="columnheader">Vol</span>
+        <span role="columnheader">{{ 'Provenance' if arriving else 'Destination' }}</span>
+        <span role="columnheader">Statut</span><span role="columnheader">Terminal · Porte</span>
+        <span role="columnheader">{{ 'Tapis' if arriving else 'Enregistrement' }}</span><span role="columnheader"></span>
+      </div>
+      {% for r in board.flights %}
+      <a class="ft-row{{ ' is-canceled' if r.canceled }}" role="row"
+         href="{{ url_for('tracking.index', mode='vol', numero=r.number | replace(' ', ''), date=r.date or board.date) }}">
+        <span class="ft-row__time" role="cell">
+          {% if r.actual or r.revised %}
+          <strong class="{{ delay_class(r.delay) }}">{{ (r.actual or r.revised) | fmt_time }}</strong>
+          {% if (r.actual or r.revised) != r.time %}<s class="muted">{{ r.time | fmt_time }}</s>{% endif %}
+          {% else %}<strong>{{ r.time | fmt_time }}</strong>{% endif %}
+        </span>
+        <span class="ft-row__flight" role="cell"><strong>{{ r.number }}</strong><small>{{ r.airline }}</small></span>
+        <span class="ft-row__place" role="cell"><strong>{{ r.other.city or r.other.name or r.other.airport }}</strong><small>{{ r.other.airport }}</small></span>
+        <span class="ft-row__status" role="cell"><span class="ft-status ft-status--{{ r.tone }}">{{ r.status or '—' }}</span></span>
+        <span class="ft-row__gate" role="cell">{{ [r.terminal and 'T' ~ r.terminal, r.gate and 'Porte ' ~ r.gate] | select | join(' · ') or '—' }}</span>
+        <span class="ft-row__extra" role="cell">{% if r.extra %}<span class="ft-row__label">{{ 'Tapis' if arriving else 'Enregistrement' }} </span>{{ r.extra }}{% endif %}</span>
+        <span class="ft-row__go" role="cell">Suivre →</span>
+      </a>
+      {% endfor %}
+    </div>
+    <p class="ft-source muted">Source : {{ board.source }}. Touchez un vol pour son suivi détaillé.</p>
+    {% else %}
+    <div class="empty-state">Aucun vol {{ 'à l\'arrivée' if arriving else 'au départ' }} sur ce créneau. Essayez « Plus tôt » ou « Plus tard ».</div>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if not result and not board and not error %}
+  <div class="ft-help muted">
+    {% if mode == 'vol' %}
+    Saisissez le numéro du vol (compagnie et numéro, ex. AF 1234) et sa date : départ, arrivée, retard, terminal,
+    porte et tapis à bagages s'affichent, avec les liens Paris Aéroport et Flightradar24.
+    {% else %}
+    Choisissez un aéroport (ou un accès rapide), le sens et l'heure : les vols d'une heure avant à trois heures
+    après s'affichent. Touchez un vol pour son suivi détaillé.
+    {% endif %}
+  </div>
+  {% endif %}
+{% endblock %}
