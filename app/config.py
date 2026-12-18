@@ -50,10 +50,12 @@ DEBUG = env("FLASK_DEBUG", "0") == "1"
 # l'application fonctionne donc sans variable supplémentaire. Changer ce
 # secret déconnecte tout le monde.
 JWT_SECRET = env("JWT_SECRET") or SECRET_KEY
-# Durée de validité du jeton, en heures (7 jours par défaut : un chauffeur
-# qui consulte son planning depuis son téléphone n'a pas à se reconnecter
-# chaque jour).
-JWT_TTL_HOURS = int(env("JWT_TTL_HOURS", "168"))
+# Durée de validité du jeton, en heures : 90 jours par défaut. La session
+# est glissante (app.auth.refresh_auth_cookie) : le jeton est réémis chaque
+# jour d'utilisation, si bien qu'on ne se reconnecte qu'après 90 jours sans
+# ouvrir l'application (le site, ou l'application installée sur le
+# téléphone).
+JWT_TTL_HOURS = int(env("JWT_TTL_HOURS") or "2160")
 # Cookie porteur du jeton. Secure est activé hors debug (HTTPS sur Vercel).
 AUTH_COOKIE_NAME = env("AUTH_COOKIE_NAME", "kent_auth")
 
@@ -217,18 +219,19 @@ GOOGLE_MAPS_API_KEY = env("GOOGLE_MAPS_API_KEY") or env("NEXT_PUBLIC_GOOGLE_MAPS
 
 # --- Recherche de vol ----------------------------------------------------
 # AirLabs (airlabs.co, clé gratuite à la création du compte) : numéro de vol
-# -> heure et ville, ville et heure -> numéro de vol. Appelé côté serveur
+# -> heure et ville, ville et heure -> numéro de vol, en secours
+# d'AeroDataBox (ci-dessous) ; sert aussi à reconnaître les villes et à les
+# nommer en français. Appelé côté serveur
 # seulement (app/flights.py), comme TomTom : la clé ne part jamais dans le
 # navigateur. Sans clé, les boutons de recherche expliquent comment
 # l'activer et le reste de l'application fonctionne normalement.
 AIRLABS_API_KEY = env("AIRLABS_API_KEY", "")
 AIRLABS_API_URL = (env("AIRLABS_API_URL") or "https://airlabs.co/api/v9").rstrip("/")
 
-# Seconde source, essayée quand AirLabs ne trouve pas (compagnie ou ligne
-# absente de sa base, quota atteint) et ajoutée à la recherche par ville :
-# AeroDataBox (app/aerodatabox.py), loué sur une place de marché d'API qui
-# fournit la clé — RapidAPI par défaut, ou API.market
-# (AERODATABOX_API_URL=https://prod.api.market/api/v1/aedbx/aerodatabox).
+# Première source, essayée avant AirLabs (qui prend le relais quand elle ne
+# trouve rien ou ne répond pas) : AeroDataBox (app/aerodatabox.py), loué sur
+# une place de marché d'API qui fournit la clé — RapidAPI par défaut, ou
+# API.market (AERODATABOX_API_URL=https://prod.api.market/api/v1/aedbx/aerodatabox).
 # Sans clé, AirLabs seul.
 AERODATABOX_API_KEY = env("AERODATABOX_API_KEY", "")
 AERODATABOX_API_URL = (env("AERODATABOX_API_URL") or "https://aerodatabox.p.rapidapi.com").rstrip("/")

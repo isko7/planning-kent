@@ -215,16 +215,18 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   message le dit. Le statut, l'heure révisée et les retards ne viennent
   qu'avec une formule payante, que le code utilise d'office si la clé y
   donne droit.
-  **Seconde source : AeroDataBox** (`app/aerodatabox.py`, si
-  `AERODATABOX_API_KEY` est renseignée). La recherche par numéro s'y
-  reporte quand AirLabs ne trouve pas le vol ou n'en donne pas l'heure
-  (compagnie absente de sa base, quota atteint, service injoignable) : le
-  vol de la date de la mission, d'après le programme de la compagnie. La
-  recherche par ville y ajoute les arrivées (ou départs) de l'aéroport de
-  Paris à ±3 h de l'heure donnée, que la base d'AirLabs peut ignorer ; un
-  vol présent dans les deux n'apparaît qu'une fois (celui d'AeroDataBox,
-  propre à la date). Chaque résultat indique sa source. Sans cette clé,
-  AirLabs seul ; sans aucune clé, le vol se saisit à la main. Sur la fiche, **✈ Vérifier** montre le vol tel
+  **Ordre des sources : AeroDataBox d'abord** (`app/aerodatabox.py`, si
+  `AERODATABOX_API_KEY` est renseignée), **AirLabs en secours**. La
+  recherche par numéro demande à AeroDataBox le vol de la date de la
+  mission, d'après le programme de la compagnie ; AirLabs n'est interrogé
+  que s'il ne trouve pas le vol, n'en donne pas l'heure ou ne répond pas
+  (quota, panne). La recherche par ville prend les arrivées (ou départs)
+  de l'aéroport de Paris chez AeroDataBox à ±3 h de l'heure donnée, et la
+  base des vols réguliers d'AirLabs seulement s'il n'y en a aucun. AirLabs
+  sert aussi, dans tous les cas, à reconnaître la ville saisie (ses
+  aéroports) et à nommer les villes en français. Chaque résultat indique
+  sa source. Sans clé AeroDataBox, AirLabs seul ; sans aucune clé, le vol
+  se saisit à la main. Sur la fiche, **✈ Vérifier** montre le vol tel
   qu'AirLabs le connaît, sans rien enregistrer. Les réponses sont gardées
   quelques minutes par l'instance, pour ménager le quota.
   Le **lien de suivi** mène à la fiche du vol sur parisaeroport.fr quand la
@@ -586,13 +588,13 @@ Dans *Project → Settings → Environment Variables* :
 | `SEED_SECRET` | une chaîne aléatoire (pour la route d'initialisation, voir §3) |
 | `CALENDAR_FEED_TOKEN` | une chaîne aléatoire (active le flux iCalendar partageable de l'écran Planning) |
 | `JWT_SECRET` | une chaîne aléatoire (signature des sessions ; à défaut `SECRET_KEY` est réutilisée). La changer déconnecte tout le monde |
-| `JWT_TTL_HOURS` | durée d'une session en heures (défaut `168`, soit 7 jours) |
+| `JWT_TTL_HOURS` | durée d'une session sans utilisation, en heures (défaut `2160`, soit 90 jours). La session se prolonge d'elle-même chaque jour où l'application est ouverte |
 | `BOOTSTRAP_PASSWORD` | mot de passe du compte créé automatiquement au premier démarrage (voir §3) |
 | `SMTP_AUTH_METHOD` | `basic` (ou `oauth2_o365`) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | identifiants SMTP |
 | `SMTP_FROM_NAME` / `SMTP_FROM_EMAIL` | expéditeur affiché |
 | `PAUSE_LABELS` | libellés proposés pour un trajet « (pause) » du formulaire d'OM, séparés par des `\|` (et non des virgules : un libellé peut en contenir une). Vide = saisie libre. Défaut : `Pause + Attente Clients\|Pause 15 min\|Pause 30 min` |
-| `AERODATABOX_API_KEY` | clé AeroDataBox, seconde source de vols (vols absents de la base d'AirLabs). S'abonner à AeroDataBox sur RapidAPI (offre gratuite « Basic » pour commencer) et copier la clé X-RapidAPI-Key. Vide = AirLabs seul |
+| `AERODATABOX_API_KEY` | clé AeroDataBox, première source de vols (AirLabs prend le relais). S'abonner à AeroDataBox sur RapidAPI (offre gratuite « Basic » pour commencer) et copier la clé X-RapidAPI-Key. Vide = AirLabs seul |
 | `AERODATABOX_API_URL` | à laisser vide avec une clé RapidAPI ; `https://prod.api.market/api/v1/aedbx/aerodatabox` avec une clé API.market |
 | `AIRLABS_API_KEY` | clé AirLabs (recherche de vol : « ✈ Rechercher », « 🔎 Trouver le vol », « ✈ Vérifier »). Créer un compte sur airlabs.co (formule gratuite) et copier la clé de l'API. Vide = recherches désactivées, vol saisi à la main |
 | `COMPANY_*`, `OM_LEGAL_REF`, `BC_LEGAL_REF` | si différent des valeurs par défaut (voir `.env.example`) |
@@ -747,6 +749,32 @@ Les routes qui portent déjà leur propre secret restent hors connexion :
 
 `git push` sur la branche suivie par Vercel, ou `vercel --prod`.
 
+### 6. Application sur téléphone
+
+Le site s'installe comme une application, sans passer par les stores
+(`app/routes/pwa.py`) : icône KENT sur l'écran d'accueil, ouverture en
+plein écran, sans barre d'adresse.
+
+- **Android** (Chrome) : ouvrir le site, se connecter, puis menu ⋮ →
+  **Installer l'application** (ou « Ajouter à l'écran d'accueil »).
+- **iPhone / iPad** (Safari) : ouvrir le site, bouton **Partager** →
+  **Sur l'écran d'accueil**. L'application installée a sa propre session,
+  distincte de Safari : on s'y connecte une fois au premier lancement.
+
+**Pas de reconnexion** : la session est glissante (`refresh_auth_cookie`
+dans `app/auth.py`). Chaque jour où l'application est ouverte, elle repart
+pour `JWT_TTL_HOURS` (90 jours par défaut) ; on ne revoit la page de
+connexion qu'après une absence plus longue, après **Se déconnecter**, ou
+quand un administrateur retire l'accès ou réinitialise le mot de passe
+(coupure immédiate, comme sur le site).
+
+Sans réseau, l'application affiche une page « Pas de connexion » au lieu
+de l'erreur du navigateur. Aucune page n'est gardée sur le téléphone : le
+planning affiché est toujours celui du serveur. Sur iPhone, les liens qui
+ouvrent un nouvel onglet (« Voir le PDF », œil du planning) s'ouvrent dans
+l'application, pour garder la session ; le geste de retour (glisser depuis
+le bord gauche) ramène à la page d'avant.
+
 ---
 
 ## Développement local
@@ -788,10 +816,10 @@ app/
                        ordre de passage le plus court (Plan de Ramassage)
   places.py            adresses prédéfinies : nom de lieu -> coordonnées
                        GPS ou adresse (pour routing.py et le navigateur)
-  flights.py           vols : recherche (AirLabs, puis AeroDataBox), lien de suivi Paris Aéroport
-  aerodatabox.py       vols : seconde source, AeroDataBox
+  flights.py           vols : recherche (AeroDataBox, puis AirLabs), lien de suivi Paris Aéroport
+  aerodatabox.py       vols : première source, AeroDataBox
   utils.py             formats de date/heure en français
-  routes/              blueprints Flask
+  routes/              blueprints Flask (pwa.py : application installable)
   templates/           pages Jinja2 (interface web)
   templates_data/      sources HTML/Jinja2 par défaut de l'OM et du BC
   static/              CSS, JS, logo

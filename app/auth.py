@@ -26,6 +26,12 @@ Le jeton est *vérifié en base à chaque requête* (`load_current_user`) :
 retirer l'accès à un chauffeur, le désactiver ou changer son mot de passe
 le déconnecte immédiatement, sans attendre l'expiration du JWT. Le claim
 `stamp` (empreinte du hash du mot de passe) assure ce dernier point.
+
+La session est *glissante* (`refresh_auth_cookie`) : un jeton de plus d'un
+jour est réémis, pour JWT_TTL_HOURS de plus, à la première requête de
+l'utilisateur. Qui se sert de l'application (le site, ou l'application
+installée sur son téléphone) ne se reconnecte donc jamais ; seule une
+absence plus longue que JWT_TTL_HOURS le renvoie à la page de connexion.
 """
 import hashlib
 from datetime import datetime, timedelta, timezone
@@ -39,6 +45,10 @@ from app import repo
 from app.config import AUTH_COOKIE_NAME, JWT_SECRET, JWT_TTL_HOURS
 
 JWT_ALGORITHM = "HS256"
+
+# Âge à partir duquel le jeton est réémis (session glissante) : une fois par
+# jour d'utilisation au plus, pas à chaque requête.
+REFRESH_AFTER = timedelta(days=1)
 
 # pbkdf2:sha256 plutôt que le scrypt par défaut de Werkzeug : disponible
 # partout (scrypt dépend de l'OpenSSL du runtime), et ~400 ms par
@@ -57,7 +67,9 @@ PUBLIC_ENDPOINTS = {
     "healthz",
     "planning.calendar_feed",
 }
-PUBLIC_BLUEPRINTS = {"admin"}
+# « pwa » : fichiers de l'application installable (manifeste, service
+# worker, page hors ligne), lus par le téléphone sans session.
+PUBLIC_BLUEPRINTS = {"admin", "pwa"}
 
 # Points d'entrée accessibles à un chauffeur SANS droits d'administration.
 # C'est une liste blanche : tout écran ajouté plus tard est donc réservé
@@ -179,6 +191,7 @@ def clear_auth_cookie(response):
 def load_current_user():
     """Chauffeur connecté, ou None. Le jeton ne fait qu'identifier la fiche :
     le droit d'accès est relu en base à chaque requête."""
+    g.auth_payload = None
     payload = decode_token(request.cookies.get(AUTH_COOKIE_NAME))
     if not payload:
         return None
@@ -192,7 +205,30 @@ def load_current_user():
         return None
     if payload.get("stamp") != _password_stamp(driver["password_hash"]):
         return None
+    g.auth_payload = payload
     return driver
+
+
+def refresh_auth_cookie(response):
+    """Session glissante : réémet le jeton de l'utilisateur connecté quand
+    il a plus de REFRESH_AFTER, pour JWT_TTL_HOURS de plus. Rien sur les
+    requêtes publiques (fichiers statiques, manifeste… qu'un cache pourrait
+    garder : un cookie de session n'y a pas sa place), ni quand la réponse
+    pose ou retire déjà le cookie (connexion, déconnexion, changement de mot
+    de passe)."""
+    driver = g.get("current_user")
+    payload = g.get("auth_payload")
+    if not driver or not payload or is_public_request():
+        return response
+    if any(header.startswith(f"{AUTH_COOKIE_NAME}=") for header in response.headers.getlist("Set-Cookie")):
+        return response
+    issued = payload.get("iat")
+    if not isinstance(issued, (int, float)):
+        return response
+    age = datetime.now(timezone.utc) - datetime.fromtimestamp(issued, timezone.utc)
+    if age < REFRESH_AFTER:
+        return response
+    return set_auth_cookie(response, issue_token(driver))
 
 
 def is_pickup_plan_account(driver):

@@ -34,6 +34,7 @@ def create_app():
     from app.routes.templates_admin import bp as templates_bp
     from app.routes.admin import bp as admin_bp
     from app.routes.settings import bp as settings_bp
+    from app.routes.pwa import bp as pwa_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(drivers_bp)
@@ -48,6 +49,7 @@ def create_app():
     app.register_blueprint(templates_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(settings_bp)
+    app.register_blueprint(pwa_bp)
 
     _register_auth_guard(app)
 
@@ -80,7 +82,8 @@ def _register_auth_guard(app):
     """
     from app.auth import (PASSWORD_CHANGE_ENDPOINTS, current_user, endpoint_allowed,
                           home_url, is_admin, is_pickup_plan_only, is_public_request,
-                          load_current_user, must_change_password, wants_json)
+                          load_current_user, must_change_password, refresh_auth_cookie,
+                          wants_json)
 
     def _refuse(message, status):
         if wants_json():
@@ -123,6 +126,15 @@ def _register_auth_guard(app):
             return redirect(home_url())
 
         return None
+
+    @app.after_request
+    def keep_session_alive(response):
+        # Session glissante : voir app.auth.refresh_auth_cookie.
+        try:
+            return refresh_auth_cookie(response)
+        except Exception as e:  # une session non prolongée ne doit pas casser la page
+            app.logger.warning("Prolongation de la session impossible : %s", e)
+            return response
 
     @app.context_processor
     def inject_current_user():
