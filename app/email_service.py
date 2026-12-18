@@ -109,9 +109,9 @@ _STYLE_BOUTON = ("display:inline-block;padding:11px 18px;background:#d6293a;colo
 _STYLE_TITRE = "margin:26px 0 10px;font-weight:bold;"
 _STYLE_ARRET = ("display:block;padding:12px 14px;background:#f5f6f8;border:1px solid #dcdfe4;"
                 "border-radius:6px;color:#1d63d8;text-decoration:none;font-weight:bold;")
-# Boutons de suivi du vol : bleu (Paris Aéroport), sombre (Flightradar24),
+# Boutons de suivi du vol : bleu (Paris Aéroport), jaune (Flightradar24),
 # pour ne pas se confondre avec le bouton rouge de l'itinéraire.
-_STYLE_BOUTON_VOL = ("display:inline-block;margin:0 8px 8px 0;padding:11px 18px;color:#ffffff;"
+_STYLE_BOUTON_VOL = ("display:inline-block;margin:0 8px 8px 0;padding:11px 18px;color:{texte};"
                      "text-decoration:none;border-radius:6px;font-weight:bold;background:{fond};")
 
 
@@ -176,8 +176,11 @@ def _body_to_html(body):
             vider()
             label = html.escape(m.group(1))
             url = html.escape(m.group(2), quote=True)
-            fond = "#1d63d8" if "parisaeroport" in m.group(2) else "#17181c"
-            bouton = f'<a href="{url}" style="{_STYLE_BOUTON_VOL.format(fond=fond)}">{label}</a>'
+            # Paris Aéroport en bleu ; Flightradar24 en jaune (le jaune de
+            # l'application, texte brun foncé : du blanc ne s'y lirait pas).
+            fond, texte = (("#1d63d8", "#ffffff") if "parisaeroport" in m.group(2)
+                           else ("#f2b01e", "#3d2a00"))
+            bouton = f'<a href="{url}" style="{_STYLE_BOUTON_VOL.format(fond=fond, texte=texte)}">{label}</a>'
             # Les deux boutons dans le même bloc : côte à côte.
             if bloc_vol[0] is not None and bloc_vol[0] == len(blocs) - 1:
                 blocs[-1] = blocs[-1][:-len("</div>")] + bouton + "</div>"
