@@ -50,10 +50,12 @@ DEBUG = env("FLASK_DEBUG", "0") == "1"
 # l'application fonctionne donc sans variable supplémentaire. Changer ce
 # secret déconnecte tout le monde.
 JWT_SECRET = env("JWT_SECRET") or SECRET_KEY
-# Durée de validité du jeton, en heures (7 jours par défaut : un chauffeur
-# qui consulte son planning depuis son téléphone n'a pas à se reconnecter
-# chaque jour).
-JWT_TTL_HOURS = int(env("JWT_TTL_HOURS", "168"))
+# Durée de validité du jeton, en heures : 90 jours par défaut. La session
+# est glissante (app.auth.refresh_auth_cookie) : le jeton est réémis chaque
+# jour d'utilisation, si bien qu'on ne se reconnecte qu'après 90 jours sans
+# ouvrir l'application (le site, ou l'application installée sur le
+# téléphone).
+JWT_TTL_HOURS = int(env("JWT_TTL_HOURS") or "2160")
 # Cookie porteur du jeton. Secure est activé hors debug (HTTPS sur Vercel).
 AUTH_COOKIE_NAME = env("AUTH_COOKIE_NAME", "kent_auth")
 

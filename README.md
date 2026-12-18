@@ -586,7 +586,7 @@ Dans *Project → Settings → Environment Variables* :
 | `SEED_SECRET` | une chaîne aléatoire (pour la route d'initialisation, voir §3) |
 | `CALENDAR_FEED_TOKEN` | une chaîne aléatoire (active le flux iCalendar partageable de l'écran Planning) |
 | `JWT_SECRET` | une chaîne aléatoire (signature des sessions ; à défaut `SECRET_KEY` est réutilisée). La changer déconnecte tout le monde |
-| `JWT_TTL_HOURS` | durée d'une session en heures (défaut `168`, soit 7 jours) |
+| `JWT_TTL_HOURS` | durée d'une session sans utilisation, en heures (défaut `2160`, soit 90 jours). La session se prolonge d'elle-même chaque jour où l'application est ouverte |
 | `BOOTSTRAP_PASSWORD` | mot de passe du compte créé automatiquement au premier démarrage (voir §3) |
 | `SMTP_AUTH_METHOD` | `basic` (ou `oauth2_o365`) |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | identifiants SMTP |
@@ -747,6 +747,32 @@ Les routes qui portent déjà leur propre secret restent hors connexion :
 
 `git push` sur la branche suivie par Vercel, ou `vercel --prod`.
 
+### 6. Application sur téléphone
+
+Le site s'installe comme une application, sans passer par les stores
+(`app/routes/pwa.py`) : icône KENT sur l'écran d'accueil, ouverture en
+plein écran, sans barre d'adresse.
+
+- **Android** (Chrome) : ouvrir le site, se connecter, puis menu ⋮ →
+  **Installer l'application** (ou « Ajouter à l'écran d'accueil »).
+- **iPhone / iPad** (Safari) : ouvrir le site, bouton **Partager** →
+  **Sur l'écran d'accueil**. L'application installée a sa propre session,
+  distincte de Safari : on s'y connecte une fois au premier lancement.
+
+**Pas de reconnexion** : la session est glissante (`refresh_auth_cookie`
+dans `app/auth.py`). Chaque jour où l'application est ouverte, elle repart
+pour `JWT_TTL_HOURS` (90 jours par défaut) ; on ne revoit la page de
+connexion qu'après une absence plus longue, après **Se déconnecter**, ou
+quand un administrateur retire l'accès ou réinitialise le mot de passe
+(coupure immédiate, comme sur le site).
+
+Sans réseau, l'application affiche une page « Pas de connexion » au lieu
+de l'erreur du navigateur. Aucune page n'est gardée sur le téléphone : le
+planning affiché est toujours celui du serveur. Sur iPhone, les liens qui
+ouvrent un nouvel onglet (« Voir le PDF », œil du planning) s'ouvrent dans
+l'application, pour garder la session ; le geste de retour (glisser depuis
+le bord gauche) ramène à la page d'avant.
+
 ---
 
 ## Développement local
@@ -791,7 +817,7 @@ app/
   flights.py           vols : recherche (AirLabs, puis AeroDataBox), lien de suivi Paris Aéroport
   aerodatabox.py       vols : seconde source, AeroDataBox
   utils.py             formats de date/heure en français
-  routes/              blueprints Flask
+  routes/              blueprints Flask (pwa.py : application installable)
   templates/           pages Jinja2 (interface web)
   templates_data/      sources HTML/Jinja2 par défaut de l'OM et du BC
   static/              CSS, JS, logo
