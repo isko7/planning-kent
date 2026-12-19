@@ -301,12 +301,18 @@ def wants_json():
     navigateur échouerait sur un message incompréhensible."""
     if request.headers.get("X-Requested-With") == "XMLHttpRequest":
         return True
+    # Une page qui s'ouvre accepte du HTML. Le test vient avant Sec-Fetch-Dest :
+    # relayée par le service worker de l'application installée (fetch() dans
+    # sw.js), une ouverture de page perd sa destination et arrive marquée
+    # « empty » — elle recevait alors ce JSON au lieu de la page de connexion.
+    accept = request.headers.get("Accept", "")
+    if "text/html" in accept:
+        return False
     # En-tête envoyé par tous les navigateurs modernes : "document" pour une
     # navigation, "empty" pour un fetch().
     if request.headers.get("Sec-Fetch-Dest") == "empty":
         return True
-    accept = request.headers.get("Accept", "")
-    return "application/json" in accept and "text/html" not in accept
+    return "application/json" in accept
 
 
 def admin_required(view):
