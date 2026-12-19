@@ -17,7 +17,8 @@ from app.pdf_service import (
 from app.email_service import (send_mission_email, send_bulk_email,
                                send_followup_email, EmailError)
 from app.flight_tracking import flightradar24_url
-from app.flights import FlightLookupError, lookup_flight, paris_aeroport_flight_url, search_flights
+from app.flights import (FlightLookupError, ensure_flight_route, lookup_flight, paris_aeroport_flight_url,
+                         search_flights)
 from app.places import (find_place, mission_points, mission_points_for_page,
                         parse_coordinates, place_key, places_for_page, stop_parts)
 from app.routing import (estimate_route, format_duration, add_minutes,
@@ -735,8 +736,9 @@ def _flight_display(mission):
         "icon": FLIGHT_DIRECTION_ICONS.get(direction, "✈"),
         "text": flight_summary(mission.get("flight_number"), mission.get("flight_time"),
                                direction, mission.get("flight_city")),
+        # Trajet retrouvé s'il manque : le lien mène alors à la fiche du vol.
         "url": paris_aeroport_flight_url(mission.get("flight_number"), mission.get("mission_date"),
-                                         direction=direction, route=mission.get("flight_route"),
+                                         direction=direction, route=ensure_flight_route(mission),
                                          airport=airport),
     }
 

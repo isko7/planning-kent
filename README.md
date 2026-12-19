@@ -233,10 +233,15 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   se saisit à la main. Sur la fiche, **✈ Vérifier** montre le vol tel
   qu'AirLabs le connaît, sans rien enregistrer. Les réponses sont gardées
   quelques minutes par l'instance, pour ménager le quota.
-  Le **lien de suivi** mène à la fiche du vol sur parisaeroport.fr quand la
-  recherche a donné ses deux aéroports (adresse « vol-arrivee/cdg?cKey=… »,
-  construite comme le fait le site), sinon à la page des arrivées ou des
-  départs de l'aéroport. Rien pour Beauvais, qui n'est pas exploité par
+  Le **lien de suivi** (fiche, email, PDF) mène à la fiche du vol sur
+  parisaeroport.fr, adresse « vol-arrivee/cdg?cKey=… » construite comme le
+  fait le site : elle a besoin des deux aéroports du vol. Repris de la
+  recherche (« Utiliser ce vol »), ils sont enregistrés tout de suite ; pour
+  un numéro saisi à la main, ils sont cherchés à la date de l'OM la première
+  fois que le lien sert, puis enregistrés sur la mission
+  (`flights.ensure_flight_route`). Sans eux (vol inconnu, ou qui ne vole
+  pas ce jour-là), le lien mène à la page des arrivées ou des départs de
+  l'aéroport. Rien pour Beauvais, qui n'est pas exploité par
   Paris Aéroport.
 - **Liens cliquables dans les PDF** : les téléphones (« 06 12 34 56 78 »,
   « +33 … »), emails et adresses web des remarques, de l'en-tête de

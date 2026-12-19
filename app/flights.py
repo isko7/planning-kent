@@ -727,6 +727,47 @@ def _city_airports(city):
     return codes[:3]
 
 
+# --------------------------------------- trajet d'un vol saisi à la main
+# Le lien vers la fiche du vol sur Paris Aéroport a besoin des deux aéroports
+# du vol (le « cKey » du site). Ils sont connus quand le vol a été repris de
+# la recherche (« Utiliser ce vol ») ; pour un numéro saisi à la main, ils
+# sont cherchés une fois, puis enregistrés sur la mission. Un vol introuvable
+# n'est pas recherché de nouveau avant quelques heures (par instance).
+ROUTE_RETRY_SECONDS = 6 * 3600
+_route_misses = {}
+
+
+def ensure_flight_route(mission):
+    """Trajet du vol de la mission (« ZZZ-ORY »), retrouvé et enregistré s'il
+    manque. None s'il n'y a pas de vol, pas de source configurée, ou si
+    aucune source ne connaît ce vol à la date de l'OM."""
+    if mission.get("flight_route"):
+        return mission["flight_route"]
+    number, day = mission.get("flight_number"), mission.get("mission_date")
+    if not number or not day or not mission.get("id") or not flight_lookup_enabled():
+        return None
+    key = (parse_flight_number(number), str(day))
+    missed = _route_misses.get(key)
+    if missed and time.monotonic() - missed < ROUTE_RETRY_SECONDS:
+        return None
+    from app import repo  # import local : repo n'a pas à charger les API de vols
+    direction = repo.mission_flight_direction(mission) or ""
+    try:
+        result = lookup_flight(number, str(day), direction)
+        route = result["flights"][result["suggestion"]["index"]].get("route") or ""
+    except FlightLookupError:
+        route = ""
+    if not re.fullmatch(r"[A-Z0-9]{3}-[A-Z0-9]{3}", route):
+        _route_misses[key] = time.monotonic()
+        return None
+    mission["flight_route"] = route
+    try:
+        repo.set_mission_flight_route(mission["id"], route)
+    except Exception:  # base injoignable : le lien vaut pour cette fois
+        pass
+    return route
+
+
 # ------------------------------------------------- suivi : Paris Aéroport
 PARIS_AEROPORT_FLIGHTS = "https://www.parisaeroport.fr/fr/passagers/vols"
 
