@@ -985,6 +985,14 @@ def stop_is_airport(stop):
     return is_airport(label, known["address"] if known else "")
 
 
+def set_mission_flight_route(mission_id, route):
+    """Enregistre le trajet du vol (« ORIGINE-DESTINATION ») retrouvé après
+    coup (flights.ensure_flight_route), sans écraser un trajet déjà posé."""
+    with get_db() as db:
+        db.execute("UPDATE missions SET flight_route = ? WHERE id = ? AND (flight_route IS NULL OR flight_route = '')",
+                   (route, mission_id))
+
+
 def mission_flight_direction(mission):
     """Sens du vol d'une mission : celui qui est enregistré, à défaut celui
     de la lettre A/R de son nom (A = décollage, R = atterrissage), à défaut

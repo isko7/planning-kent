@@ -1042,6 +1042,12 @@ body.planning-view-grid .planning-grid { display: block; }
 .ft-time.is-late { color: var(--err-text); }
 .ft-time.is-slight { color: var(--warn-text); }
 .ft-was, .ft-date { font-size: 12.5px; color: var(--muted); }
+/* Nature de l'heure affichée : réelle (piste) ou annoncée (révisée,
+   estimée). */
+.ft-kind { font-weight: 800; text-transform: uppercase; letter-spacing: .3px; font-size: 11px; }
+.ft-kind--real { color: var(--ok-text); }
+.ft-kind--est { color: var(--blue-text); }
+.ft-row__time .ft-kind { display: block; }
 .ft-path { position: relative; padding: 14px 6px 0; }
 .ft-path__line { position: relative; height: 3px; border-radius: 3px; background: var(--line-strong); }
 .ft-path__done { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--red); }
@@ -1820,6 +1826,7 @@ input.tour-stop__time {
 .flight-result__route { color: var(--muted); }
 .flight-result__changed { color: var(--warn-text); font-weight: 700; }
 .flight-result__note { margin-top: 4px; color: var(--muted); font-style: italic; }
+.flight-result__date { margin-bottom: 6px; font-weight: 700; color: var(--ink-soft); }
 .flight-result__source { color: var(--muted); font-weight: normal; font-size: 0.9em; }
 .flight-result__row .flight-chip { margin-top: 5px; }
 .flight-chip {

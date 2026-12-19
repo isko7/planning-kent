@@ -200,7 +200,11 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   D'ici là — et pour une copie personnalisée qui ne connaît pas les
   variables `flight_*` — le vol s'écrit en tête des remarques du PDF.
   **Deux recherches**, par **AirLabs** (`app/flights.py`, côté serveur : la
-  clé ne part pas dans le navigateur), à la date de la mission :
+  clé ne part pas dans le navigateur), **toujours à la date de l'OM** —
+  un vol d'un autre jour ne remplit jamais le formulaire : le vol de ce
+  jour-là, ou son horaire habituel s'il vole ce jour de la semaine ; sinon
+  un message le dit (« ne vole pas le mercredi 23/12 », jours de vol
+  rappelés). La date des vols proposés s'affiche au-dessus des résultats :
   **✈ Rechercher** (numéro → heure et ville, selon l'interrupteur) et
   **🔎 Trouver le vol** (ville et heure → numéro : les vols réguliers entre
   la ville et l'aéroport de la mission — Roissy, Orly ou Beauvais d'après
@@ -229,10 +233,15 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   se saisit à la main. Sur la fiche, **✈ Vérifier** montre le vol tel
   qu'AirLabs le connaît, sans rien enregistrer. Les réponses sont gardées
   quelques minutes par l'instance, pour ménager le quota.
-  Le **lien de suivi** mène à la fiche du vol sur parisaeroport.fr quand la
-  recherche a donné ses deux aéroports (adresse « vol-arrivee/cdg?cKey=… »,
-  construite comme le fait le site), sinon à la page des arrivées ou des
-  départs de l'aéroport. Rien pour Beauvais, qui n'est pas exploité par
+  Le **lien de suivi** (fiche, email, PDF) mène à la fiche du vol sur
+  parisaeroport.fr, adresse « vol-arrivee/cdg?cKey=… » construite comme le
+  fait le site : elle a besoin des deux aéroports du vol. Repris de la
+  recherche (« Utiliser ce vol »), ils sont enregistrés tout de suite ; pour
+  un numéro saisi à la main, ils sont cherchés à la date de l'OM la première
+  fois que le lien sert, puis enregistrés sur la mission
+  (`flights.ensure_flight_route`). Sans eux (vol inconnu, ou qui ne vole
+  pas ce jour-là), le lien mène à la page des arrivées ou des départs de
+  l'aéroport. Rien pour Beauvais, qui n'est pas exploité par
   Paris Aéroport.
 - **Liens cliquables dans les PDF** : les téléphones (« 06 12 34 56 78 »,
   « +33 … »), emails et adresses web des remarques, de l'en-tête de
@@ -321,7 +330,7 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   bord de son en-tête (au doigt comme à la souris) ; les colonnes reprennent
   des largeurs égales au rechargement, au changement de semaine, ou d'un
   double-clic sur la poignée. Chaque mission porte deux lignes de plus :
-  son vol, « 🛬 AF 1234 - 14h30 » (icône du sens, numéro, heure), et
+  son vol, « 🛬 AF 1234 » (icône du sens et numéro ; l'heure est dans l'infobulle), et
   « 13h00 - 18h30 », l'heure de la première prise en charge et de la
   dernière dépose du Billet Collectif (sans les mots, pour tenir dans un
   bloc) ; le flux iCalendar reprend la phrase du vol et « Prise en charge
@@ -359,7 +368,7 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   / « Plus tard ». La fiche d'un vol commence par deux boutons, **« Voir
   sur Paris Aéroport »** (vols de Roissy et d'Orly) et **« Voir sur
   Flightradar24 »**, puis montre tout ce que la source donne : statut,
-  heure prévue, révisée ou estimée, et réelle (piste) de chaque côté,
+  heure prévue, révisée ou estimée, et réelle (piste) de chaque côté — l'heure en grand dit si elle est réelle ou annoncée, l'heure prévue barrée à côté —,
   retard, terminal, porte, enregistrement, tapis à bagages, piste, avion et
   immatriculation, distance, durée, altitude et vitesse en vol, heure de
   mise à jour. Tableau d'un aéroport : un vol par ligne (heure, vol,

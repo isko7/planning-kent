@@ -33,7 +33,7 @@ from app.config import (
     COMPANY, OM_LEGAL_REF, BC_LEGAL_REF, BASE_DIR,
     PDF_ENGINE, WKHTMLTOPDF_BIN, PDF_RENDER_URL, PDF_RENDER_SECRET,
 )
-from app.flights import paris_aeroport_flight_url
+from app.flights import ensure_flight_route, paris_aeroport_flight_url
 from app.utils import (WEB_LINK_STYLE, day_label, flight_label, flight_summary, fmt_date_long,
                        fmt_date_short, fmt_time, is_depot, linkify, shuttle_number)
 
@@ -264,9 +264,11 @@ def _flight_context(mission):
         "flight_city": city,
         "flight_label": flight_label(number, time),
         "flight_html": flight_summary(number, time, direction, city, as_html=True),
+        # Trajet retrouvé s'il manque (numéro saisi à la main) : sans lui, le
+        # lien ne mène qu'à la page générale des vols, pas à celle du vol.
         "flight_url": paris_aeroport_flight_url(
             number, mission.get("mission_date"), direction=direction,
-            route=mission.get("flight_route"), airport=repo.mission_airport(mission, direction)),
+            route=ensure_flight_route(mission), airport=repo.mission_airport(mission, direction)),
     }
 
 

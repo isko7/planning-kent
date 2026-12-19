@@ -12,7 +12,7 @@ from app import repo
 from app.auth import current_user, is_admin
 from app.config import CALENDAR_FEED_TOKEN
 from app.ical_service import build_ics, local_to_utc
-from app.utils import (FLIGHT_DIRECTION_ICONS, driver_color, flight_direction_from_name, flight_label,
+from app.utils import (FLIGHT_DIRECTION_ICONS, driver_color, flight_direction_from_name,
                        flight_summary, fmt_hours_minutes, fmt_time, legs_time_summary, now_paris,
                        pickup_dropoff_label, pickup_dropoff_times, service_time_range)
 
@@ -54,11 +54,11 @@ def _build_event(mission, drivers_by_id):
         "driver_label": driver_name + (" *" if mission["status"] == "brouillon" else ""),
         "color": driver_color(driver or {"id": mission["driver_id"]}),
         "vehicle": " + ".join(vehicles),
-        # Deux lignes de plus sur chaque mission : le vol, « AF 1234 - 14h30 »
-        # (numéro et heure, avec l'icône du sens), et « 13h00 - 18h30 »
-        # (première prise en charge et dernière dépose du Billet Collectif,
-        # sans les mots). Vides si la mission n'en dit rien.
-        "flight": flight_label(mission.get("flight_number"), mission.get("flight_time")),
+        # Deux lignes de plus sur chaque mission : le vol, « 🛬 AF 1234 »
+        # (numéro seul, avec l'icône du sens : l'heure est dans l'infobulle),
+        # et « 13h00 - 18h30 » (première prise en charge et dernière dépose du
+        # Billet Collectif, sans les mots). Vides si la mission n'en dit rien.
+        "flight": (mission.get("flight_number") or "").strip(),
         "flight_icon": FLIGHT_DIRECTION_ICONS.get(direction, "✈"),
         # La phrase entière (sens, ville) : infobulle et flux iCalendar.
         "flight_text": flight_summary(mission.get("flight_number"), mission.get("flight_time"),

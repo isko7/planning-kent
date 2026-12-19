@@ -62,9 +62,19 @@
   // Une ligne par vol : « AF 1234 · Compagnie · Statut », le trajet, l'heure
   // annoncée si elle a changé, une remarque sur l'horaire, et le bouton
   // « Utiliser ce vol » quand `onUse` est donné.
+  // « mercredi 23/12/2026 » : le jour des vols proposés, toujours celui de
+  // l'OM (le serveur ne renvoie rien d'un autre jour).
+  function frDate(iso) {
+    const parts = (iso || "").split("-").map(Number);
+    if (parts.length !== 3 || !parts[0]) return "";
+    return new Date(parts[0], parts[1] - 1, parts[2]).toLocaleDateString("fr-FR",
+      { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
+  }
+
   function renderFlights(box, data, onUse, usedIndex) {
     box.replaceChildren();
     box.classList.remove("is-error");
+    if (data.date) box.append(el("div", "flight-result__date", "Vols du " + frDate(data.date) + " (date de l'OM)"));
     data.flights.forEach((f, index) => {
       const row = el("div", "flight-result__row" + (f.canceled ? " is-canceled" : "")
         + (index === usedIndex ? " is-used" : ""));

@@ -135,8 +135,13 @@
         <div class="ft-code">{{ side.airport or '—' }}</div>
         <div class="ft-city">{{ side.city or side.name }}</div>
         <div class="ft-time {{ delay_class(side.delay) }}">{{ side.best | fmt_time or '—' }}</div>
-        {% if side.scheduled and side.best != side.scheduled %}
-        <div class="ft-was">prévu <s>{{ side.scheduled | fmt_time }}</s></div>
+        {# Ce qu'est l'heure en grand (réelle, révisée, estimée), puis l'heure
+           prévue, barrée si elle a changé. #}
+        {% if side.scheduled and side.best_label != 'prévu' %}
+        <div class="ft-was"><span class="ft-kind ft-kind--{{ 'real' if side.actual else 'est' }}">{{ side.best_label }}</span>
+          · prévu {% if side.best != side.scheduled %}<s>{{ side.scheduled | fmt_time }}</s>{% else %}{{ side.scheduled | fmt_time }}{% endif %}</div>
+        {% elif side.scheduled %}
+        <div class="ft-was">heure prévue</div>
         {% endif %}
         {% if side.date %}<div class="ft-date">{{ side.date | fmt_day_header }}</div>{% endif %}
       </div>
@@ -217,6 +222,7 @@
           {% if r.actual or r.revised %}
           <strong class="{{ delay_class(r.delay) }}">{{ (r.actual or r.revised) | fmt_time }}</strong>
           {% if (r.actual or r.revised) != r.time %}<s class="muted">{{ r.time | fmt_time }}</s>{% endif %}
+          <small class="ft-kind ft-kind--{{ 'real' if r.actual else 'est' }}">{{ r.best_label }}</small>
           {% else %}<strong>{{ r.time | fmt_time }}</strong>{% endif %}
         </span>
         <span class="ft-row__flight" role="cell"><strong>{{ r.number }}</strong><small>{{ r.airline }}</small></span>
