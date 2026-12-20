@@ -36,6 +36,7 @@
               {% if d.is_admin %}<span class="flag flag--admin">admin</span>
               {% elif d.pickup_plan_only %}<span class="flag flag--pickup">plan de ramassage</span>{% endif %}
               {% if d.must_change_password %}<span class="flag flag--reset">mdp à renouveler</span>{% endif %}
+              {% if d.access_issue %}<span class="flag flag--blocked" title="Ne peut pas se connecter : {{ d.access_issue }}">⚠ connexion impossible</span>{% endif %}
             {% else %}<span class="muted">—</span>{% endif %}
           </td>
           <td class="row-actions">

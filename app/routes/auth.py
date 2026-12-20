@@ -7,12 +7,13 @@ garde-fou global vit dans app/__init__.py.
 """
 from urllib.parse import urlparse
 
-from flask import (Blueprint, flash, jsonify, make_response, redirect,
+from flask import (Blueprint, current_app, flash, jsonify, make_response, redirect,
                    render_template, request, url_for)
 
 from app import repo
 from app.auth import (can_sign_in, clear_auth_cookie, current_user, hash_password,
-                      home_url, issue_token, set_auth_cookie, verify_password)
+                      home_url, issue_token, set_auth_cookie, sign_in_refusal, verify_password)
+from app.utils import _fold
 
 bp = Blueprint("auth", __name__)
 
@@ -42,7 +43,9 @@ def login():
         return redirect(next_url or home_url())
 
     if request.method == "POST":
-        username = request.form.get("username", "").strip()
+        # Identifiant tel que l'écran Personnel l'enregistre : minuscules,
+        # sans accents (« Jérôme » saisi au téléphone -> « jerome »).
+        username = _fold(request.form.get("username", "")).replace(" ", "")
         password = request.form.get("password", "")
         driver = repo.get_driver_by_username(username)
 
@@ -50,6 +53,15 @@ def login():
         # identifiants existent. Mêmes conditions que la relecture de la
         # session à chaque requête (auth.can_sign_in).
         if not can_sign_in(driver) or not verify_password(driver, password):
+            # La raison, pour le journal du serveur seulement : ni identifiant
+            # ni mot de passe, le numéro de fiche suffit pour retrouver le
+            # compte dans l'écran Personnel.
+            if not username or not password:
+                reason = "formulaire reçu vide"
+            else:
+                reason = sign_in_refusal(driver) or "mot de passe incorrect"
+            current_app.logger.warning("Connexion refusée : %s%s", reason,
+                                       f" (fiche n° {driver['id']})" if driver else "")
             flash("Identifiant ou mot de passe incorrect.", "error")
             return render_template("auth/login.html", username=username, next_url=next_url), 401
 

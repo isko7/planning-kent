@@ -4,7 +4,7 @@ from flask import (Blueprint, render_template, request, redirect, url_for, flash
                    make_response)
 
 from app import repo
-from app.auth import current_user, hash_password, issue_token, set_auth_cookie
+from app.auth import current_user, hash_password, issue_token, set_auth_cookie, sign_in_refusal
 from app.utils import DRIVER_COLOR_PALETTE, invalid_emails, normalize_emails
 
 bp = Blueprint("drivers", __name__, url_prefix="/chauffeurs")
@@ -119,6 +119,19 @@ def _apply_credentials(data, form, existing=None):
     return errors
 
 
+def _warn_if_locked_out(record):
+    """Prévient, à l'enregistrement, qu'un compte à qui l'on vient de donner
+    l'accès ne pourra pourtant pas se connecter (rôle Chauffeur sans la case
+    « Chauffeur ») : sinon, l'écran de connexion lui répondrait seulement
+    « identifiant ou mot de passe incorrect »."""
+    if record.get("can_login"):
+        reason = sign_in_refusal(record)
+        if reason:
+            flash(f"Attention : {record['first_name']} {record['last_name']} ne pourra pas se connecter "
+                  f"({reason}). Cochez « Chauffeur », ou choisissez le rôle Plan de ramassage ou "
+                  "Administrateur.", "error")
+
+
 def _guard_last_account(driver_id, data):
     """Empêche de se fermer la porte. Deux niveaux : l'accès tout court, et
     les droits d'administration (sans administrateur, plus personne ne peut
@@ -153,6 +166,10 @@ def _guard_last_account(driver_id, data):
 @bp.route("/")
 def list_drivers_view():
     drivers = repo.list_drivers()
+    # Compte qui a l'accès mais ne peut pas se connecter : la raison, en
+    # pastille dans la liste.
+    for d in drivers:
+        d["access_issue"] = sign_in_refusal(d) if d.get("can_login") else ""
     partner_names = {p["id"]: p["name"] for p in repo.list_partners()}
     return render_template("drivers/list.html", drivers=drivers, partner_names=partner_names)
 
@@ -170,6 +187,7 @@ def new_driver():
                                    **_form_context())
         repo.create_driver(data)
         flash(f"Utilisateur {data['first_name']} {data['last_name']} créé.", "success")
+        _warn_if_locked_out(data)
         return redirect(url_for("drivers.list_drivers_view"))
     return render_template("drivers/form.html", driver={"active": True}, is_new=True,
                            **_form_context())
@@ -195,6 +213,7 @@ def edit_driver(driver_id):
                                    driver_id=driver_id, **_form_context())
         repo.update_driver(driver_id, data)
         flash("Utilisateur mis à jour.", "success")
+        _warn_if_locked_out(repo.get_driver(driver_id))
         response = redirect(url_for("drivers.list_drivers_view"))
         # Le jeton porte une empreinte du mot de passe : changer le sien
         # sans réémettre le cookie déconnecterait immédiatement.

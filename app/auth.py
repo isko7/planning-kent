@@ -34,6 +34,7 @@ installée sur son téléphone) ne se reconnecte donc jamais ; seule une
 absence plus longue que JWT_TTL_HOURS le renvoie à la page de connexion.
 """
 import hashlib
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
@@ -123,7 +124,16 @@ def verify_password(driver, password):
     stored = (driver or {}).get("password_hash")
     if not stored or not password:
         return False
-    return check_password_hash(stored, password)
+    if check_password_hash(stored, password):
+        return True
+    # Même mot de passe, écrit autrement : un accent saisi sur un téléphone
+    # et sur un ordinateur peut arriver décomposé d'un côté (« e » + accent)
+    # et composé de l'autre (« é »).
+    for form in ("NFC", "NFD"):
+        variant = unicodedata.normalize(form, password)
+        if variant != password and check_password_hash(stored, variant):
+            return True
+    return False
 
 
 def _password_stamp(password_hash):
@@ -242,11 +252,26 @@ def is_pickup_plan_account(driver):
 def can_sign_in(driver):
     """Vrai si la fiche peut ouvrir une session : accès donné, mot de passe
     défini, et case « Chauffeur » cochée — sauf pour un compte « plan de
-    ramassage », qui ne conduit pas forcément. Le lui imposer le ferait
-    apparaître dans le choix du chauffeur des missions et sur le planning."""
+    ramassage » ou un administrateur, qui ne conduisent pas forcément. Le
+    leur imposer les ferait apparaître dans le choix du chauffeur des
+    missions et sur le planning."""
     if not driver or not driver.get("can_login") or not driver.get("password_hash"):
         return False
-    return bool(driver.get("active") or is_pickup_plan_account(driver))
+    return bool(driver.get("active") or driver.get("is_admin") or is_pickup_plan_account(driver))
+
+
+def sign_in_refusal(driver):
+    """Pourquoi une fiche ne peut pas ouvrir de session (journal du serveur,
+    écran Personnel), '' si elle le peut."""
+    if not driver:
+        return "identifiant inconnu"
+    if not driver.get("can_login"):
+        return "accès à l'application non autorisé"
+    if not driver.get("password_hash"):
+        return "aucun mot de passe défini"
+    if not can_sign_in(driver):
+        return "rôle Chauffeur sans la case « Chauffeur » cochée"
+    return ""
 
 
 def current_user():
