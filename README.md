@@ -363,9 +363,13 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
 - **Suivi de vol** (menu du même nom, administrateurs et chauffeurs,
   `app/routes/tracking.py`, `app/flight_tracking.py`) : un vol par son
   **numéro et sa date**, ou les **arrivées / départs d'un aéroport**
-  (code, nom parisien ou ville ; raccourcis Roissy-CDG, Orly, Beauvais)
-  d'une heure avant à trois heures après l'heure choisie, avec « Plus tôt »
-  / « Plus tard ». La fiche d'un vol commence par deux boutons, **« Voir
+  (code, nom parisien ou ville ; les accès rapides Roissy-CDG, Orly,
+  Beauvais préremplissent le champ) d'une heure avant à trois heures après
+  l'heure choisie, avec « Plus tôt » / « Plus tard ». Pour un vol précis,
+  le champ facultatif **« En provenance de »** (arrivées) ou **« À
+  destination de »** (départs) — ville ou code — ne garde que les vols de
+  cet aéroport ; s'il n'en reste qu'un, son suivi détaillé s'affiche
+  directement. Vide, tous les vols. La fiche d'un vol commence par deux boutons, **« Voir
   sur Paris Aéroport »** (vols de Roissy et d'Orly) et **« Voir sur
   Flightradar24 »**, puis montre tout ce que la source donne : statut,
   heure prévue, révisée ou estimée, et réelle (piste) de chaque côté — l'heure en grand dit si elle est réelle ou annoncée, l'heure prévue barrée à côté —,

@@ -77,6 +77,14 @@
           <label><input type="radio" name="sens" value="{{ departures }}" {{ 'checked' if form.sens == departures }}> 🛫 Départs</label>
         </div>
       </fieldset>
+      {# Facultatif : pour retrouver un vol précis. Vide, tous les vols. Le
+         libellé suit le sens choisi (script en bas de page). #}
+      <div class="field ft-form__grow">
+        <label for="ft-autre" id="ft-autre-label" data-label-arrivals="En provenance de"
+               data-label-departures="À destination de">{{ 'À destination de' if form.sens == departures else 'En provenance de' }}</label>
+        <input type="text" id="ft-autre" name="autre" value="{{ form.autre }}"
+               placeholder="Ville ou code (facultatif)" autocomplete="off" spellcheck="false">
+      </div>
       <div class="field">
         <label for="ft-date">Date</label>
         <input type="date" id="ft-date" name="date" value="{{ form.date }}">
@@ -88,11 +96,14 @@
       </div>
       <button type="submit" class="btn btn--primary">Afficher les vols</button>
     </form>
+    {# Accès rapide : préremplit le champ Aéroport ; la recherche part au
+       bouton « Afficher les vols », une fois la provenance (ou la
+       destination) saisie si on cherche un vol précis. #}
     <div class="ft-quick">
       <span class="muted">Accès rapide :</span>
       {% for code, label in quick_airports %}
-      <a class="ft-chip{{ ' is-active' if board and board.airport.iata == code }}"
-         href="{{ url_for('tracking.index', mode='aeroport', aeroport=code, sens=form.sens, date=form.date, heure=form.heure) }}">{{ label }}</a>
+      <button type="button" class="ft-chip{{ ' is-active' if (form.aeroport | upper) == code }}"
+              data-airport="{{ code }}">{{ label }}</button>
       {% endfor %}
     </div>
     {% endif %}
@@ -104,6 +115,7 @@
 
   {# ------------------------------------------------------- un vol #}
   {% if result %}
+  {% if mode == 'aeroport' %}<p class="ft-banner">Un seul vol correspond : voici son suivi détaillé.</p>{% endif %}
   {% if result.note %}<p class="ft-banner">{{ result.note }}</p>{% endif %}
   {% for f in result.flights %}
   {% set dep, arr = f.departure, f.arrival %}
@@ -202,13 +214,13 @@
   <section class="card ft-board">
     <header class="ft-board__head">
       <div>
-        <h2>{{ '🛬 Arrivées à' if arriving else '🛫 Départs de' }} {{ board.airport.name or board.airport.city or board.airport.iata }} <span class="muted">({{ board.airport.iata }})</span></h2>
+        <h2>{{ '🛬 Arrivées à' if arriving else '🛫 Départs de' }} {{ board.airport.name or board.airport.city or board.airport.iata }} <span class="muted">({{ board.airport.iata }})</span>{% if board.other %} {{ board.other_label }}{% endif %}</h2>
         <div class="sub">{{ board.date | fmt_day_header }}, de {{ board.start }} à {{ board.end }}{% if board.end_date != board.start_date %} (le lendemain){% endif %} · heures locales</div>
       </div>
       <div class="ft-board__nav">
-        <a class="btn btn--secondary btn--sm" href="{{ url_for('tracking.index', mode='aeroport', aeroport=board.airport.iata, sens=board.direction, date=board.earlier.date, heure=board.earlier.time) }}">← Plus tôt</a>
+        <a class="btn btn--secondary btn--sm" href="{{ url_for('tracking.index', mode='aeroport', aeroport=board.airport.iata, sens=board.direction, date=board.earlier.date, heure=board.earlier.time, autre=board.other or None) }}">← Plus tôt</a>
         <a class="btn btn--ghost btn--sm" href="{{ refresh_url }}">↻</a>
-        <a class="btn btn--secondary btn--sm" href="{{ url_for('tracking.index', mode='aeroport', aeroport=board.airport.iata, sens=board.direction, date=board.later.date, heure=board.later.time) }}">Plus tard →</a>
+        <a class="btn btn--secondary btn--sm" href="{{ url_for('tracking.index', mode='aeroport', aeroport=board.airport.iata, sens=board.direction, date=board.later.date, heure=board.later.time, autre=board.other or None) }}">Plus tard →</a>
       </div>
     </header>
     {% if board.note %}<p class="ft-banner">{{ board.note }}</p>{% endif %}
@@ -241,7 +253,7 @@
     </div>
     <p class="ft-source muted">Source : {{ board.source }}. Touchez un vol pour son suivi détaillé.</p>
     {% else %}
-    <div class="empty-state">Aucun vol {{ 'à l\'arrivée' if arriving else 'au départ' }} sur ce créneau. Essayez « Plus tôt » ou « Plus tard ».</div>
+    <div class="empty-state">Aucun vol {{ 'à l\'arrivée' if arriving else 'au départ' }}{% if board.other %} {{ board.other_label }}{% endif %} sur ce créneau. Essayez « Plus tôt » ou « Plus tard »{% if board.other %}, ou videz le champ « {{ 'En provenance de' if arriving else 'À destination de' }} » pour voir tous les vols{% endif %}.</div>
     {% endif %}
   </section>
   {% endif %}
@@ -257,4 +269,31 @@
     {% endif %}
   </div>
   {% endif %}
+  {# Recherche par aéroport : le libellé du champ d'en face suit le sens
+     (arrivées : provenance ; départs : destination), et un accès rapide
+     préremplit l'aéroport sans lancer la recherche. #}
+  <script>
+    (function () {
+      var label = document.getElementById("ft-autre-label");
+      var airport = document.getElementById("ft-aeroport");
+      document.querySelectorAll('input[name="sens"]').forEach(function (radio) {
+        radio.addEventListener("change", function () {
+          if (!label || !radio.checked) return;
+          label.textContent = radio.value === "{{ departures }}"
+            ? label.dataset.labelDepartures : label.dataset.labelArrivals;
+        });
+      });
+      document.querySelectorAll(".ft-chip[data-airport]").forEach(function (chip) {
+        chip.addEventListener("click", function () {
+          if (!airport) return;
+          airport.value = chip.dataset.airport;
+          document.querySelectorAll(".ft-chip[data-airport]").forEach(function (c) {
+            c.classList.toggle("is-active", c === chip);
+          });
+          var other = document.getElementById("ft-autre");
+          if (other) other.focus();
+        });
+      });
+    })();
+  </script>
 {% endblock %}

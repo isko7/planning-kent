@@ -1009,7 +1009,7 @@ body.planning-view-grid .planning-grid { display: block; }
 .ft-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; }
 .ft-chip {
   padding: 5px 12px; border-radius: 20px; border: 1px solid var(--line-strong);
-  background: var(--surface); color: var(--ink); font-weight: 600;
+  background: var(--surface); color: var(--ink); font-weight: 600; font: inherit; font-weight: 600; cursor: pointer;
 }
 .ft-chip:hover { background: var(--hover); text-decoration: none; }
 .ft-chip.is-active { border-color: var(--red); color: var(--red-text); background: var(--red-bg); }
