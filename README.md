@@ -777,6 +777,20 @@ communiquer), et l'application le bloque sur l'écran « choisissez un nouveau
 mot de passe » tant qu'il n'en a pas saisi un autre. Chacun peut aussi
 changer le sien à tout moment en cliquant son nom dans la barre du haut.
 
+**Se connecter** : l'identifiant est accepté sans tenir compte des
+majuscules, des accents ni des espaces tapés en trop (« Jérôme » vaut
+« jerome »), le correcteur du téléphone est désactivé sur l'écran de
+connexion, et un bouton œil affiche le mot de passe tapé. Un rôle
+**Chauffeur** suppose la case « Chauffeur » cochée ; un **administrateur**
+ou un compte **Plan de ramassage** n'en a pas besoin. Un compte qui a
+l'accès mais ne peut pas se connecter le dit à l'enregistrement, et porte la
+pastille « ⚠ connexion impossible » dans la liste du personnel. L'écran de
+connexion répond le même message quelle que soit la cause (pour ne pas
+révéler quels identifiants existent), mais le journal du serveur (Vercel →
+Logs) en note la raison : « identifiant inconnu », « mot de passe
+incorrect », « formulaire reçu vide »…, avec le numéro de la fiche, jamais
+l'identifiant ni le mot de passe.
+
 Quatre garde-fous évitent de se retrouver dehors : on ne peut retirer ni son
 propre accès, ni celui du dernier compte capable de se connecter, ni ses
 propres droits d'administration, ni ceux du dernier administrateur.

@@ -11,7 +11,7 @@
  *
  * Changer VERSION remplace le cache à la prochaine visite.
  */
-const VERSION = "kent-pwa-1";
+const VERSION = "kent-pwa-2";
 const OFFLINE_URL = "/hors-ligne";
 
 self.addEventListener("install", (event) => {
@@ -30,8 +30,12 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// Seulement l'ouverture des pages (GET). L'envoi d'un formulaire (connexion,
+// ordre de mission…) part directement au serveur : relayé par fetch(), son
+// contenu peut se perdre sur certains téléphones — d'où des connexions
+// refusées avec le bon mot de passe.
 self.addEventListener("fetch", (event) => {
-  if (event.request.mode !== "navigate") return;
+  if (event.request.mode !== "navigate" || event.request.method !== "GET") return;
   event.respondWith(
     fetch(event.request).catch(() =>
       caches.match(OFFLINE_URL).then((page) => page || Response.error()))

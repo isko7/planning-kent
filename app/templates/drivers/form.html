@@ -144,7 +144,7 @@
           <div class="field">
             <label>Mot de passe</label>
             <input type="password" name="password" id="password" autocomplete="new-password"
-                   minlength="8">
+                   autocapitalize="none" autocorrect="off" spellcheck="false" minlength="8">
             <div class="hint">
               {% if driver.password_hash %}Laisser vide pour conserver le mot de passe actuel.
               {% else %}8 caractères minimum.{% endif %}
@@ -153,7 +153,8 @@
           <div class="field">
             <label>Confirmer le mot de passe</label>
             <input type="password" name="password_confirm" id="password_confirm"
-                   autocomplete="new-password" minlength="8">
+                   autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false"
+                   minlength="8">
           </div>
         </div>
         {% if not is_new and driver.username %}

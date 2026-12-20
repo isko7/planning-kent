@@ -320,6 +320,17 @@ table.data-table .row-actions { text-align: right; white-space: nowrap; }
 .flag--admin { background: var(--blue-bg); color: var(--blue-text); }
 .flag--pickup { background: var(--ok-bg); color: var(--ok-text); }
 .flag--reset { background: var(--warn-bg); color: var(--warn-text); }
+.flag--blocked { background: var(--err-bg); color: var(--err-text); cursor: help; }
+
+/* Champ mot de passe et son bouton « œil » (password_toggle.js). */
+.pw-field { position: relative; display: block; }
+.pw-field input { padding-right: 44px; }
+.pw-toggle {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+  display: flex; align-items: center; justify-content: center; width: 36px; height: 34px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.pw-toggle:hover, .pw-toggle[aria-pressed="true"] { color: var(--ink); background: var(--hover); }
 .flag-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 
 /* ---------------------------------------------------------------- forms */

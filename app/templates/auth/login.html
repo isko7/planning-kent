@@ -27,13 +27,17 @@
         {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
         <div class="field">
           <label for="username">Identifiant</label>
+          {# Ni majuscule ni correction automatique : le correcteur du
+             téléphone changeait « pnom » en un mot du dictionnaire. #}
           <input type="text" name="username" id="username" value="{{ username }}"
-                 autocomplete="username" autocapitalize="none" autofocus required>
+                 autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"
+                 autofocus required>
         </div>
         <div class="field">
           <label for="password">Mot de passe</label>
           <input type="password" name="password" id="password"
-                 autocomplete="current-password" required>
+                 autocomplete="current-password" autocapitalize="none" autocorrect="off"
+                 spellcheck="false" required>
         </div>
         <button type="submit" class="btn btn--primary login__submit">Se connecter</button>
       </form>
