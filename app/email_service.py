@@ -88,9 +88,10 @@ _WAZE_LINE_RE = re.compile(r"^(.+?)\s*:\s*(https://\S*waze\.com/\S+)$")
 # Lignes « Suivre sur Paris Aéroport : <lien> » et « Voir sur
 # Flightradar24 : <lien> » du bloc « Suivi du vol » (missions.py:
 # _flight_lines), après l'itinéraire : en HTML, deux boutons côte à côte,
-# libellés par le début de la ligne.
+# libellés par le début de la ligne. Reconnues à leur libellé : le lien
+# Flightradar24 passe par l'application (choix au clic).
 _FLIGHT_LINK_RE = re.compile(
-    r"^(.+?)\s*:\s*(https://(?:www\.)?(?:parisaeroport\.fr|flightradar24\.com)/\S+)$")
+    r"^((?:Suivre|Voir) sur (?:Paris Aéroport|Flightradar24))\s*:\s*(https?://\S+)$")
 
 
 class EmailError(Exception):
@@ -178,7 +179,7 @@ def _body_to_html(body):
             url = html.escape(m.group(2), quote=True)
             # Paris Aéroport en bleu ; Flightradar24 en jaune (le jaune de
             # l'application, texte brun foncé : du blanc ne s'y lirait pas).
-            fond, texte = (("#1d63d8", "#ffffff") if "parisaeroport" in m.group(2)
+            fond, texte = (("#1d63d8", "#ffffff") if "Paris Aéroport" in m.group(1)
                            else ("#f2b01e", "#3d2a00"))
             bouton = f'<a href="{url}" style="{_STYLE_BOUTON_VOL.format(fond=fond, texte=texte)}">{label}</a>'
             # Les deux boutons dans le même bloc : côte à côte.

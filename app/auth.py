@@ -67,6 +67,9 @@ PUBLIC_ENDPOINTS = {
     "static",
     "healthz",
     "planning.calendar_feed",
+    # Bouton Flightradar24 des emails : s'ouvre sans session, adresse signée
+    # (app/flight_tracking.py).
+    "tracking.flightradar24",
 }
 # « pwa » : fichiers de l'application installable (manifeste, service
 # worker, page hors ligne), lus par le téléphone sans session.

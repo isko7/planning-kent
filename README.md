@@ -379,6 +379,17 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   d'une mission qui a un vol y mène (« 📡 Suivi de vol »), et **les emails
   au chauffeur** (ordre de mission, « Envoyer l'itinéraire ») portent,
   après l'itinéraire, un bloc « Suivi du vol » avec les deux mêmes boutons.
+  Partout, Paris Aéroport est en **bleu** et Flightradar24 en **jaune**.
+  **Le bouton Flightradar24 décide au clic** : il passe par une adresse de
+  l'application (`/suivi-vol/fr24/…`) qui regarde où en est le vol — en
+  l'air avec sa position connue, la **carte en direct centrée sur
+  l'avion** (Flightradar24 n'ouvre un vol en direct que par un identifiant
+  interne qu'aucune source ne donne : l'avion est au centre, un toucher le
+  sélectionne) ; sinon, la fiche du vol. Les sources ne sont interrogées que
+  le jour du vol (± 1 jour). Cette adresse s'ouvre sans session (le
+  chauffeur lit l'email sur son téléphone) mais elle est signée avec
+  `SECRET_KEY` : un lien modifié répond 404, personne ne peut s'en servir
+  pour consommer le quota des API.
 - **Plan de Ramassage** (écran indépendant, ouvert aux administrateurs et aux comptes « plan de ramassage ») :
   une liste d'adresses saisies dans n'importe quel ordre — avec la même
   recherche d'adresse que les arrêts du BC — qu'un bouton remet dans l'ordre
