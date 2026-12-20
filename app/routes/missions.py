@@ -16,7 +16,7 @@ from app.pdf_service import (
 )
 from app.email_service import (send_mission_email, send_bulk_email,
                                send_followup_email, EmailError)
-from app.flight_tracking import flightradar24_url
+from app.flight_tracking import flightradar24_click_params
 from app.flights import (FlightLookupError, ensure_flight_route, lookup_flight, paris_aeroport_flight_url,
                          search_flights)
 from app.places import (find_place, mission_points, mission_points_for_page,
@@ -740,7 +740,22 @@ def _flight_display(mission):
         "url": paris_aeroport_flight_url(mission.get("flight_number"), mission.get("mission_date"),
                                          direction=direction, route=ensure_flight_route(mission),
                                          airport=airport),
+        "fr24_url": flightradar24_button_url(mission.get("flight_number"), mission.get("mission_date")),
     }
+
+
+def flightradar24_button_url(number, day, absolute=False):
+    """Adresse du bouton Flightradar24 : celle, signée, qui choisit au clic
+    entre la carte en direct (vol en l'air) et la fiche du vol. Complète
+    (https://…) pour un email. '' sans numéro ou date lisible."""
+    params = flightradar24_click_params(number, day)
+    if not params:
+        return ""
+    url = url_for("tracking.flightradar24", **params, _external=absolute)
+    host = (request.host or "").split(":")[0]
+    if absolute and url.startswith("http://") and host not in ("localhost", "127.0.0.1"):
+        url = "https://" + url[len("http://"):]
+    return url
 
 
 def _flight_route(value):
@@ -1178,7 +1193,9 @@ def _flight_lines(mission):
     email_service._body_to_html — deux boutons côte à côte. Liste vide sans
     numéro de vol."""
     number = (mission.get("flight_number") or "").strip()
-    fr24 = flightradar24_url(number)
+    # Adresse de l'application, signée : au clic, la carte en direct si le
+    # vol est en l'air, sinon sa fiche sur Flightradar24.
+    fr24 = flightradar24_button_url(number, mission.get("mission_date"), absolute=True)
     if not fr24:
         return []
     display = _flight_display(mission) or {}

@@ -163,8 +163,12 @@
         <div class="value price-value">
           <span>{{ flight.icon }} {{ flight.text }}</span>
           {% if flight.url %}
-          <a href="{{ flight.url }}" target="_blank" rel="noopener" class="btn btn--ghost btn--sm"
+          <a href="{{ flight.url }}" target="_blank" rel="noopener" class="btn btn--blue btn--sm"
              title="Suivre ce vol sur le site de Paris Aéroport">Suivi Paris Aéroport ↗</a>
+          {% endif %}
+          {% if flight.fr24_url %}
+          <a href="{{ flight.fr24_url }}" target="_blank" rel="noopener" class="btn btn--yellow btn--sm"
+             title="Le vol sur Flightradar24">Flightradar24 ↗</a>
           {% endif %}
           {% if mission.flight_number %}
           {# Page « Suivi de vol » : statut, horaires, terminal, porte, tapis. #}

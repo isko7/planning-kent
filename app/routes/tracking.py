@@ -7,9 +7,10 @@ recharge (bouton « Actualiser »). Ouverte aux administrateurs et aux
 chauffeurs (app.auth.DRIVER_ENDPOINTS), qui suivent les vols de leurs
 voyageurs.
 """
-from flask import Blueprint, render_template, request, url_for
+from flask import Blueprint, abort, redirect, render_template, request, url_for
 
-from app.flight_tracking import ARRIVALS, DEPARTURES, airport_board, track_flight
+from app.flight_tracking import (ARRIVALS, DEPARTURES, airport_board, flightradar24_destination,
+                                 flightradar24_signature_ok, track_flight)
 from app.flights import FlightLookupError
 from app.utils import now_paris
 
@@ -17,6 +18,16 @@ bp = Blueprint("tracking", __name__, url_prefix="/suivi-vol")
 
 # Raccourcis de la recherche par aéroport.
 QUICK_AIRPORTS = (("CDG", "Roissy-CDG"), ("ORY", "Orly"), ("BVA", "Beauvais"))
+
+
+@bp.route("/fr24/<code>/<date>/<sig>")
+def flightradar24(code, date, sig):
+    """Bouton Flightradar24 (email, page Suivi de vol, fiche mission) : au
+    clic, la carte en direct si le vol est en l'air, sinon sa fiche. Publique
+    (app.auth.PUBLIC_ENDPOINTS) mais signée : voir flight_tracking."""
+    if not flightradar24_signature_ok(code, date, sig):
+        abort(404)
+    return redirect(flightradar24_destination(code, date))
 
 
 @bp.route("/")

@@ -379,6 +379,17 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   d'une mission qui a un vol y mène (« 📡 Suivi de vol »), et **les emails
   au chauffeur** (ordre de mission, « Envoyer l'itinéraire ») portent,
   après l'itinéraire, un bloc « Suivi du vol » avec les deux mêmes boutons.
+  Partout, Paris Aéroport est en **bleu** et Flightradar24 en **jaune**.
+  **Le bouton Flightradar24 décide au clic** : il passe par une adresse de
+  l'application (`/suivi-vol/fr24/…`) qui regarde où en est le vol — en
+  l'air avec sa position connue, la **carte en direct centrée sur
+  l'avion** (Flightradar24 n'ouvre un vol en direct que par un identifiant
+  interne qu'aucune source ne donne : l'avion est au centre, un toucher le
+  sélectionne) ; sinon, la fiche du vol. Les sources ne sont interrogées que
+  le jour du vol (± 1 jour). Cette adresse s'ouvre sans session (le
+  chauffeur lit l'email sur son téléphone) mais elle est signée avec
+  `SECRET_KEY` : un lien modifié répond 404, personne ne peut s'en servir
+  pour consommer le quota des API.
 - **Plan de Ramassage** (écran indépendant, ouvert aux administrateurs et aux comptes « plan de ramassage ») :
   une liste d'adresses saisies dans n'importe quel ordre — avec la même
   recherche d'adresse que les arrêts du BC — qu'un bouton remet dans l'ordre
@@ -760,7 +771,7 @@ Ensuite, pour ouvrir l'accès à un autre chauffeur : *Personnel* → sa fiche
 → **Accès à l'application** → cocher « Autoriser ce chauffeur à se
 connecter », saisir un identifiant et un mot de passe (8 caractères
 minimum), puis choisir ses **droits** : **Chauffeur** (lecture seule sur
-son seul périmètre — la case « Chauffeur » de la fiche doit être cochée),
+son seul périmètre),
 **Plan de ramassage** (cet écran seulement, chauffeur ou non) ou
 **Administrateur** (pleins droits). Pour un utilisateur qui ne doit voir que
 le Plan de ramassage, créer une fiche dans *Personnel* (« + Nouvel
@@ -780,9 +791,10 @@ changer le sien à tout moment en cliquant son nom dans la barre du haut.
 **Se connecter** : l'identifiant est accepté sans tenir compte des
 majuscules, des accents ni des espaces tapés en trop (« Jérôme » vaut
 « jerome »), le correcteur du téléphone est désactivé sur l'écran de
-connexion, et un bouton œil affiche le mot de passe tapé. Un rôle
-**Chauffeur** suppose la case « Chauffeur » cochée ; un **administrateur**
-ou un compte **Plan de ramassage** n'en a pas besoin. Un compte qui a
+connexion, et un bouton œil affiche le mot de passe tapé. **Se connecter
+ne demande pas d'être chauffeur** : la case « Chauffeur » de la fiche
+décide seulement si la personne apparaît dans le choix du chauffeur des
+missions et sur le planning, quel que soit son rôle. Un compte qui a
 l'accès mais ne peut pas se connecter le dit à l'enregistrement, et porte la
 pastille « ⚠ connexion impossible » dans la liste du personnel. L'écran de
 connexion répond le même message quelle que soit la cause (pour ne pas

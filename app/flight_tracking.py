@@ -17,6 +17,8 @@ minutes : un statut de vol change vite.
 Chaque vol porte les deux liens de la page : sa fiche sur Paris Aéroport
 (Roissy et Orly seulement) et sur Flightradar24.
 """
+import hashlib
+import hmac
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -158,8 +160,87 @@ def _links(flight):
                                                       f"{dep['airport']}-{arr['airport']}", dep["airport"])
     else:
         reason = "Paris Aéroport ne suit que les vols de Roissy et d'Orly."
+    live = flightradar24_live_url(flight.get("position"))
     return {"paris_aeroport": paris_url, "paris_aeroport_reason": reason,
-            "flightradar24": flightradar24_url(flight["number"])}
+            "flightradar24": live or flightradar24_url(flight["number"]),
+            "flightradar24_live": bool(live),
+            # Bouton : adresse signée qui décide au clic (voir plus bas).
+            "flightradar24_params": flightradar24_click_params(flight["number"], dep["date"] or arr["date"])}
+
+
+# --------------------------- bouton Flightradar24 : choix au moment du clic
+# Le bouton (email, page Suivi de vol, fiche mission) mène à une adresse de
+# l'application qui, au clic, regarde où en est le vol : en l'air, la carte
+# en direct centrée sur l'avion ; sinon, la fiche du vol sur Flightradar24.
+# Un email part des heures avant le vol : il ne peut pas en décider lui-même.
+# L'adresse s'ouvre sans être connecté (le chauffeur lit l'email sur son
+# téléphone) : elle est signée, seuls les liens produits ici fonctionnent —
+# personne ne peut s'en servir pour consommer le quota des API de vols.
+
+def _fr24_signature(code, date_iso):
+    from app.config import SECRET_KEY
+    message = f"fr24|{code}|{date_iso}".encode("utf-8")
+    return hmac.new(SECRET_KEY.encode("utf-8"), message, hashlib.sha256).hexdigest()[:16]
+
+
+def flightradar24_click_params(number, date_iso):
+    """Paramètres de l'adresse signée du bouton Flightradar24 (route
+    tracking.flightradar24), None sans numéro ou date lisible."""
+    parts = flights.split_flight_number(number)
+    day = parse_iso_date(str(date_iso or ""))
+    if not parts or not day:
+        return None
+    code = parts[0] + parts[1]
+    return {"code": code, "date": day.isoformat(), "sig": _fr24_signature(code, day.isoformat())}
+
+
+def flightradar24_signature_ok(code, date_iso, signature):
+    return hmac.compare_digest(_fr24_signature(code, date_iso), signature or "")
+
+
+def flightradar24_destination(code, date_iso):
+    """Où mène le bouton au moment du clic : la carte en direct si le vol
+    est en l'air et que sa position est connue, sinon sa fiche. Les sources
+    ne sont interrogées que le jour du vol (ou la veille / le lendemain,
+    pour un vol de nuit) : avant, il n'y a rien à voir en direct."""
+    fallback = flightradar24_url(code)
+    day = parse_iso_date(date_iso)
+    if not day or abs((day - now_paris().date()).days) > 1:
+        return fallback
+    if aerodatabox.enabled():
+        try:
+            for raw in aerodatabox.raw_flights_by_number(code, day.isoformat()):
+                if (raw.get("status") or "") in ("Departed", "EnRoute", "Approaching"):
+                    live = flightradar24_live_url(raw.get("location"))
+                    if live:
+                        return live
+        except AeroDataBoxError:
+            pass
+    if flights.AIRLABS_API_KEY:
+        try:
+            parts = flights.split_flight_number(code)
+            query = ({"flight_icao": code} if parts and len(parts[0]) == 3 and parts[0].isalpha()
+                     else {"flight_iata": code})
+            row = flights._call("flight", ttl=TRACKING_TTL, **query)
+            if isinstance(row, dict) and str(row.get("status") or "") in ("active", "en-route"):
+                live = flightradar24_live_url({"lat": row.get("lat"), "lon": row.get("lng")})
+                if live:
+                    return live
+        except FlightLookupError:
+            pass
+    return fallback
+
+
+def flightradar24_live_url(position):
+    """Carte en direct de Flightradar24 centrée sur l'avion
+    (« …/48.85,2.35/9 »), d'après sa position du moment ; '' sans position.
+    Flightradar24 n'ouvre un vol en direct que par son identifiant interne,
+    qu'aucune de nos sources ne donne : l'avion est au centre de la carte,
+    un toucher dessus suffit à le suivre."""
+    lat, lon = (position or {}).get("lat"), (position or {}).get("lon")
+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+        return ""
+    return f"https://www.flightradar24.com/{lat:.3f},{lon:.3f}/9"
 
 
 def _empty_side(iata=""):
@@ -262,6 +343,7 @@ def _adb_detail(raw):
         flight["position"] = {
             "altitude_m": round(altitude) if isinstance(altitude, (int, float)) else None,
             "speed_kmh": round(speed) if isinstance(speed, (int, float)) else None,
+            "lat": location.get("lat"), "lon": location.get("lon"),
         }
     # Avancement d'un vol en l'air : part du temps écoulé entre le départ
     # réel (ou prévu) et l'arrivée attendue.
@@ -330,8 +412,9 @@ def _airlabs_detail(row):
         "days": [d for d in (row.get("days") or []) if d in flights.WEEKDAYS],
         "note": "", "source": "AirLabs",
     }
-    if status_code in ("active", "en-route") and (row.get("alt") or row.get("speed")):
-        flight["position"] = {"altitude_m": row.get("alt"), "speed_kmh": row.get("speed")}
+    if status_code in ("active", "en-route") and (row.get("alt") or row.get("speed") or row.get("lat")):
+        flight["position"] = {"altitude_m": row.get("alt"), "speed_kmh": row.get("speed"),
+                              "lat": row.get("lat"), "lon": row.get("lng")}
     _french_city(dep)
     _french_city(arr)
     return _finish(flight)

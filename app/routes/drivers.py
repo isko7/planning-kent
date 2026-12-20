@@ -121,15 +121,14 @@ def _apply_credentials(data, form, existing=None):
 
 def _warn_if_locked_out(record):
     """Prévient, à l'enregistrement, qu'un compte à qui l'on vient de donner
-    l'accès ne pourra pourtant pas se connecter (rôle Chauffeur sans la case
-    « Chauffeur ») : sinon, l'écran de connexion lui répondrait seulement
-    « identifiant ou mot de passe incorrect »."""
+    l'accès ne pourra pourtant pas se connecter (pas de mot de passe…) :
+    sinon, l'écran de connexion lui répondrait seulement « identifiant ou
+    mot de passe incorrect »."""
     if record.get("can_login"):
         reason = sign_in_refusal(record)
         if reason:
             flash(f"Attention : {record['first_name']} {record['last_name']} ne pourra pas se connecter "
-                  f"({reason}). Cochez « Chauffeur », ou choisissez le rôle Plan de ramassage ou "
-                  "Administrateur.", "error")
+                  f"({reason}).", "error")
 
 
 def _guard_last_account(driver_id, data):

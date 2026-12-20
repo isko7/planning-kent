@@ -110,12 +110,17 @@
   <article class="ft-card">
     <div class="ft-links">
       {% if f.links.paris_aeroport %}
-      <a class="btn btn--primary" href="{{ f.links.paris_aeroport }}" target="_blank" rel="noopener">Voir sur Paris Aéroport ↗</a>
+      <a class="btn btn--blue" href="{{ f.links.paris_aeroport }}" target="_blank" rel="noopener">Voir sur Paris Aéroport ↗</a>
       {% else %}
       <span class="btn btn--secondary is-disabled" title="{{ f.links.paris_aeroport_reason }}" aria-disabled="true">Paris Aéroport : hors Roissy / Orly</span>
       {% endif %}
       {% if f.links.flightradar24 %}
-      <a class="btn btn--secondary" href="{{ f.links.flightradar24 }}" target="_blank" rel="noopener">Voir sur Flightradar24 ↗</a>
+      {# Vol en l'air dont on a la position : la carte en direct, centrée sur
+         l'avion ; sinon la fiche du vol. #}
+      <a class="btn btn--yellow" target="_blank" rel="noopener"
+         href="{{ url_for('tracking.flightradar24', **f.links.flightradar24_params) if f.links.flightradar24_params else f.links.flightradar24 }}"
+         {% if f.links.flightradar24_live %}title="Carte en direct centrée sur l'avion : touchez-le pour le suivre"{% endif %}>
+        {{ '📡 Voir en direct sur Flightradar24' if f.links.flightradar24_live else 'Voir sur Flightradar24' }} ↗</a>
       {% endif %}
       <a class="btn btn--ghost ft-refresh" href="{{ refresh_url }}" title="Recharger les données du vol">↻ Actualiser</a>
     </div>
