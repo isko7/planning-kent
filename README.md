@@ -760,7 +760,7 @@ Ensuite, pour ouvrir l'accès à un autre chauffeur : *Personnel* → sa fiche
 → **Accès à l'application** → cocher « Autoriser ce chauffeur à se
 connecter », saisir un identifiant et un mot de passe (8 caractères
 minimum), puis choisir ses **droits** : **Chauffeur** (lecture seule sur
-son seul périmètre — la case « Chauffeur » de la fiche doit être cochée),
+son seul périmètre),
 **Plan de ramassage** (cet écran seulement, chauffeur ou non) ou
 **Administrateur** (pleins droits). Pour un utilisateur qui ne doit voir que
 le Plan de ramassage, créer une fiche dans *Personnel* (« + Nouvel
@@ -780,9 +780,10 @@ changer le sien à tout moment en cliquant son nom dans la barre du haut.
 **Se connecter** : l'identifiant est accepté sans tenir compte des
 majuscules, des accents ni des espaces tapés en trop (« Jérôme » vaut
 « jerome »), le correcteur du téléphone est désactivé sur l'écran de
-connexion, et un bouton œil affiche le mot de passe tapé. Un rôle
-**Chauffeur** suppose la case « Chauffeur » cochée ; un **administrateur**
-ou un compte **Plan de ramassage** n'en a pas besoin. Un compte qui a
+connexion, et un bouton œil affiche le mot de passe tapé. **Se connecter
+ne demande pas d'être chauffeur** : la case « Chauffeur » de la fiche
+décide seulement si la personne apparaît dans le choix du chauffeur des
+missions et sur le planning, quel que soit son rôle. Un compte qui a
 l'accès mais ne peut pas se connecter le dit à l'enregistrement, et porte la
 pastille « ⚠ connexion impossible » dans la liste du personnel. L'écran de
 connexion répond le même message quelle que soit la cause (pour ne pas

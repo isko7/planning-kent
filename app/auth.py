@@ -250,14 +250,12 @@ def is_pickup_plan_account(driver):
 
 
 def can_sign_in(driver):
-    """Vrai si la fiche peut ouvrir une session : accès donné, mot de passe
-    défini, et case « Chauffeur » cochée — sauf pour un compte « plan de
-    ramassage » ou un administrateur, qui ne conduisent pas forcément. Le
-    leur imposer les ferait apparaître dans le choix du chauffeur des
-    missions et sur le planning."""
-    if not driver or not driver.get("can_login") or not driver.get("password_hash"):
-        return False
-    return bool(driver.get("active") or driver.get("is_admin") or is_pickup_plan_account(driver))
+    """Vrai si la fiche peut ouvrir une session : accès donné et mot de passe
+    défini. La case « Chauffeur » n'y est pour rien : qui se connecte ne
+    conduit pas forcément, et la cocher ferait apparaître la personne dans
+    le choix du chauffeur des missions et sur le planning. Pour retirer
+    l'accès, décocher « Autoriser… » sur la fiche."""
+    return bool(driver and driver.get("can_login") and driver.get("password_hash"))
 
 
 def sign_in_refusal(driver):
@@ -269,8 +267,6 @@ def sign_in_refusal(driver):
         return "accès à l'application non autorisé"
     if not driver.get("password_hash"):
         return "aucun mot de passe défini"
-    if not can_sign_in(driver):
-        return "rôle Chauffeur sans la case « Chauffeur » cochée"
     return ""
 
 
