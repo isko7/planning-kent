@@ -40,6 +40,8 @@ def index():
     form = {
         "numero": " ".join(args.get("numero", "").split()).upper(),
         "aeroport": " ".join(args.get("aeroport", "").split()),
+        # Provenance (arrivées) ou destination (départs) : facultative.
+        "autre": " ".join(args.get("autre", "").split()),
         "date": args.get("date") or now.date().isoformat(),
         "heure": args.get("heure") or f"{now.hour:02d}:00",
         "sens": DEPARTURES if args.get("sens") == DEPARTURES else ARRIVALS,
@@ -49,7 +51,15 @@ def index():
         if mode == "vol" and form["numero"]:
             result = track_flight(form["numero"], form["date"])
         elif mode == "aeroport" and form["aeroport"]:
-            board = airport_board(form["aeroport"], form["date"], form["heure"], form["sens"])
+            board = airport_board(form["aeroport"], form["date"], form["heure"], form["sens"], form["autre"])
+            # Un seul vol trouvé pour cette provenance (ou destination) : son
+            # suivi détaillé s'affiche tout de suite, sous le tableau.
+            if form["autre"] and len(board["flights"]) == 1:
+                only = board["flights"][0]
+                try:
+                    result = track_flight(only["number"], only["date"] or form["date"])
+                except FlightLookupError:
+                    result = None
     except FlightLookupError as e:
         error = str(e)
     return render_template("tracking/index.html", mode=mode, form=form, result=result, board=board,

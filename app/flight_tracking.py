@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 from app import aerodatabox, flights
 from app.aerodatabox import AeroDataBoxError
 from app.flights import FlightLookupError
-from app.utils import (FLIGHT_ARRIVAL, FLIGHT_DEPARTURE, _fold, fmt_time, normalize_time, now_paris,
+from app.utils import (FLIGHT_ARRIVAL, FLIGHT_DEPARTURE, _fold, _of_city, fmt_time, normalize_time, now_paris,
                        parse_iso_date)
 
 TRACKING_TTL = 2 * 60
@@ -538,13 +538,43 @@ def _board_row(flight, arriving):
     }
 
 
-def airport_board(airport_text, date_text, time_text, direction=ARRIVALS):
+def _other_airport_filter(text):
+    """De quoi reconnaître l'aéroport d'en face saisi (« Marrakech »,
+    « RAK »…) : ses codes IATA (AirLabs, gardés un jour) et le texte sans
+    accents, comparé aux noms de ville et d'aéroport des vols. None si rien
+    n'est saisi : le tableau montre alors tous les vols."""
+    text = " ".join((text or "").split())
+    if not text:
+        return None
+    codes = set()
+    if re.fullmatch(r"[A-Za-z]{3}", text):
+        codes.add(text.upper())
+    folded = _fold(text)
+    codes.update(code for name, code in _PARIS_NAMES if name in folded)
+    if flights.AIRLABS_API_KEY and not codes:
+        try:
+            codes.update(flights._city_airports(text))
+        except FlightLookupError:
+            pass
+    return {"text": text, "codes": codes, "folded": folded}
+
+
+def _matches_other(row, wanted):
+    other = row["other"]
+    return (other["airport"] in wanted["codes"]
+            or (len(wanted["folded"]) >= 3
+                and (wanted["folded"] in _fold(other["city"]) or wanted["folded"] in _fold(other["name"]))))
+
+
+def airport_board(airport_text, date_text, time_text, direction=ARRIVALS, other_text=""):
     """Arrivées (ou départs) d'un aéroport de BOARD_BEFORE avant à
-    BOARD_AFTER après l'heure donnée (l'heure en cours par défaut) :
-    {"airport", "direction", "date", "start", "end", "earlier", "later",
-    "flights", "source", "note"}."""
+    BOARD_AFTER après l'heure donnée (l'heure en cours par défaut), venant
+    de (ou allant à) `other_text` s'il est donné, tous sinon :
+    {"airport", "direction", "other", "date", "start", "end", "earlier",
+    "later", "flights", "source", "note"}."""
     _require_sources()
     iata = resolve_airport(airport_text)
+    wanted_other = _other_airport_filter(other_text)
     now = now_paris()
     day = parse_iso_date(date_text) or now.date()
     wanted = flights._parse_time(time_text) or (f"{now.hour:02d}:00" if day == now.date() else "08:00")
@@ -600,6 +630,8 @@ def airport_board(airport_text, date_text, time_text, direction=ARRIVALS):
 
     rows.sort(key=lambda r: (r["date"] or "", r["time"] or ""))
     place = next((r["here"] for r in rows if r["here"]["name"] or r["here"]["city"]), None)
+    if wanted_other:
+        rows = [r for r in rows if _matches_other(r, wanted_other)]
     if not place and flights.AIRLABS_API_KEY:
         try:
             place = flights._airport(iata)
@@ -609,6 +641,10 @@ def airport_board(airport_text, date_text, time_text, direction=ARRIVALS):
     return {
         "airport": {"iata": iata, "name": (place or {}).get("name") or "", "city": (place or {}).get("city") or ""},
         "direction": ARRIVALS if arriving else DEPARTURES,
+        "other": wanted_other["text"] if wanted_other else "",
+        # « en provenance d'Exempleville », « à destination de Paris ».
+        "other_label": _of_city("en provenance de" if arriving else "à destination de", wanted_other["text"])
+                       if wanted_other else "",
         "date": day.isoformat(), "time": wanted,
         "start": fmt_time(start.strftime("%H:%M")), "end": fmt_time(end.strftime("%H:%M")),
         "start_date": start.date().isoformat(), "end_date": end.date().isoformat(),
