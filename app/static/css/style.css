@@ -202,6 +202,15 @@ a:hover { text-decoration: underline; }
 :root:not([data-theme="dark"]) .theme-toggle__sun,
 :root[data-theme="dark"] .theme-toggle__moon { display: none; }
 
+/* Écran d'ordinateur portable : la barre se resserre pour que le menu
+   entier d'un administrateur y tienne. */
+@media (min-width: 721px) and (max-width: 1400px) {
+  .topbar { gap: 16px; padding: 0 16px; }
+  .topbar__nav { gap: 2px; }
+  .topbar__nav a, .topbar__menu > summary { padding: 10px 8px; font-size: 13.5px; }
+  .topbar__user { gap: 8px; }
+}
+
 /* --------------------------------------------------------------- layout */
 .container { max-width: 1120px; margin: 0 auto; padding: 28px 24px 64px; }
 /* Le calendrier hebdomadaire : 7 colonnes horaires méritent la largeur
@@ -980,6 +989,68 @@ body.planning-view-grid .planning-grid { display: block; }
      largeur : elles défilent ensemble sous l'ascenseur de .planning-grid. */
   body.planning-view-grid .planning-grid__row { min-width: 760px; }
   body.planning-view-grid .planning-grid__scroll { overflow: visible; }
+}
+
+/* ------------------------------------------------------- planning mensuel */
+/* Le mois entier (planning/month.html) : une ligne par semaine, une colonne
+   par jour, le nom des missions sur l'aplat de leur chauffeur. */
+.month-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; }
+.month-head__nav { display: flex; align-items: center; gap: 4px; margin-right: auto; }
+.month-head h1 { margin: 0; font-size: 22px; min-width: 190px; text-align: center; }
+.month-head__arrow {
+  display: flex; align-items: center; justify-content: center; width: 40px; height: 40px;
+  border-radius: 50%; color: var(--ink); font-size: 28px; line-height: 1; padding-bottom: 4px;
+}
+.month-head__arrow:hover { background: var(--hover); text-decoration: none; }
+.month-head__filter select { padding: 7px 10px; font-size: 13px; }
+
+/* La hauteur d'un tableau est un minimum : le mois remplit l'écran, et une
+   semaine chargée s'allonge plutôt que de cacher des missions. */
+.month {
+  width: 100%; height: calc(100vh - 220px); margin-bottom: 14px; table-layout: fixed;
+  border-collapse: collapse; background: var(--surface); border: 1px solid var(--line);
+}
+.month abbr { text-decoration: none; }
+.month thead th { height: 28px; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+.month th.is-sunday, .month__day.is-sunday .month__num { color: var(--red-text); }
+.month__week { width: 34px; font-size: 11.5px; font-weight: 600; color: var(--muted); background: var(--surface-alt); }
+.month tbody .month__week { vertical-align: top; padding-top: 8px; }
+.month tbody tr { border-top: 1px solid var(--line); }
+.month__day { padding: 3px 3px 5px; vertical-align: top; border-left: 1px solid var(--line); }
+.month__day:has(.month__mission) { cursor: pointer; }
+.month__day:has(.month__mission):hover { background: var(--hover-warm); }
+.month__num {
+  display: flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; margin: 0 auto 2px;
+  width: max-content; padding: 0 4px; border: 0; border-radius: 12px; background: none; color: var(--ink);
+  font: 700 13px/1 var(--font);
+}
+button.month__num { cursor: pointer; }
+.month__day.is-today .month__num { background: var(--ink); color: var(--surface); }
+.month__day.is-out .month__num, .month__day.is-out .month__mission { opacity: .5; }
+.month__mission {
+  display: block; margin-top: 2px; padding: 2px 6px; border-radius: 4px; background: var(--chip-color); color: #fff;
+  font-size: 12px; font-weight: 600; line-height: 1.3; overflow-wrap: break-word;
+}
+.month__mission:hover { color: #fff; text-decoration: none; filter: brightness(.92); }
+.month-dialog__list { display: grid; gap: 8px; margin-bottom: 16px; max-height: 55vh; overflow-y: auto; }
+.month-dialog__list .month__mission { margin: 0; padding: 11px 13px; border-radius: 8px; font-size: 14.5px; }
+
+@media (max-width: 720px) {
+  .month-head { gap: 8px; }
+  .month-head__nav { width: 100%; justify-content: space-between; }
+  .month-head h1 { min-width: 0; }
+  .month-head__filter { flex: 1; }
+  /* Bord à bord : chaque pixel compte pour les noms. */
+  .month { width: calc(100% + 28px); margin-inline: -14px; border-inline: 0; height: calc(100vh - 230px); }
+  .month__week { width: 20px; font-size: 10px; }
+  .month__day { padding: 2px 1px 4px; }
+  /* Le nom en entier, sur autant de lignes qu'il faut : coupé, on ne
+     distinguerait plus deux missions du même circuit. */
+  .month__mission {
+    padding: 2px; border-radius: 3px; font-size: 9px; line-height: 1.2; letter-spacing: -.25px;
+    overflow-wrap: anywhere;
+  }
+  .month-dialog__list .month__mission { letter-spacing: 0; }
 }
 
 /* ------------------------------------------------------------ suivi de vol */

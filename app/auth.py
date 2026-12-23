@@ -84,6 +84,7 @@ DRIVER_ENDPOINTS = {
     "index",
     "planning.calendar_view",
     "planning.calendar_v2",
+    "planning.month_view",
     "missions.list_missions_view",
     "missions.detail_mission",
     "missions.mission_pdf",
