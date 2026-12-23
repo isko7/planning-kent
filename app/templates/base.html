@@ -46,8 +46,7 @@
       <a href="{{ url_for('tours.planner_view') }}" class="{{ 'active' if request.blueprint == 'tours' }}">Plan de ramassage</a>
       {% endif %}
       {% elif not current_user or not current_user.must_change_password %}
-      <a href="{{ url_for('planning.calendar_view') }}" class="{{ 'active' if request.blueprint == 'planning' and request.endpoint != 'planning.month_view' }}">Planning</a>
-      <a href="{{ url_for('planning.month_view') }}" class="{{ 'active' if request.endpoint == 'planning.month_view' }}">Planning mensuel</a>
+      <a href="{{ url_for('planning.calendar_view') }}" class="{{ 'active' if request.blueprint == 'planning' }}">Planning</a>
       <a href="{{ url_for('missions.list_missions_view') }}" class="{{ 'active' if request.blueprint == 'missions' }}">Ordres de mission</a>
       <a href="{{ url_for('tracking.index') }}" class="{{ 'active' if request.blueprint == 'tracking' }}">Suivi de vol</a>
       {% if is_admin %}

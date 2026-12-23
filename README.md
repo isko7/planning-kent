@@ -99,8 +99,7 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   *Missions archivées*, d'où **Désarchiver** la ramène. Rien n'est supprimé
   (colonne `missions.archived_at`), et le planning continue d'afficher les
   missions archivées.
-- **Barre de navigation** : Planning, Planning mensuel, Ordres de mission,
-  Suivi de vol, Devis, *Paramétrage*, Plan de ramassage. *Paramétrage* est un menu déroulant qui
+- **Barre de navigation** : Planning, Ordres de mission, Suivi de vol, Devis, *Paramétrage*, Plan de ramassage. *Paramétrage* est un menu déroulant qui
   réunit les écrans de référence, par groupes séparés d'un trait :
   **Personnel** et **Véhicules**, **Clients** et **Partenaires**, puis
   **Adresses** et **Templates**. Ce n'est qu'un regroupement de la barre —
@@ -319,53 +318,51 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
 - **Templates OM / BC modifiables** : le HTML/Jinja2 qui génère les PDF est
   stocké en base, éditable depuis *Templates* (aperçu sur données de démo,
   duplication pour tester une variante).
-- **Planning** : deux vues des missions de la semaine — la grille horaire
-  et l'agenda (liste par jour) — avec un bouton pour passer de l'une à
-  l'autre, sur ordinateur comme sur téléphone ; par défaut la grille sur
-  ordinateur, l'agenda sur téléphone. Coloré par chauffeur (couleur
-  personnalisable sur la fiche chauffeur), clic sur une mission → son ordre
-  de mission, et un œil sur chaque élément en ouvre le PDF dans un panneau
-  flottant, sans quitter le planning. Les filtres sont repliés tant qu'aucun
-  n'est actif. Dans la grille, la largeur d'un jour s'ajuste en tirant le
-  bord de son en-tête (au doigt comme à la souris) ; les colonnes reprennent
-  des largeurs égales au rechargement, au changement de semaine, ou d'un
-  double-clic sur la poignée. Chaque mission porte deux lignes de plus :
-  son vol, « 🛬 AF 1234 » (icône du sens et numéro ; l'heure est dans l'infobulle), et
-  « 13h00 - 18h30 », l'heure de la première prise en charge et de la
-  dernière dépose du Billet Collectif (sans les mots, pour tenir dans un
-  bloc) ; le flux iCalendar reprend la phrase du vol et « Prise en charge
-  13h00 - Dépose 18h30 » dans sa description. **Rien n'est coupé** : dans
-  la grille, un bloc prend au moins la hauteur de sa durée, et davantage si
-  son contenu le demande (les blocs voisins se décalent, `planning.js`) ;
-  un jour où des missions se chevauchent s'élargit d'autant
-  (`MIN_EVENT_WIDTH` par mission), la grille défilant alors de côté, avec
-  la colonne des heures fixée à gauche. Sur téléphone, les boutons « Vue
-  calendrier / agenda », « Planning v2 » et « Partager le calendrier »
-  sont repliés derrière **« ☰ Options du planning »** ; « Filtres » reste
-  visible.
-  **Planning v2** (à l'essai, bouton « 🧪 Planning v2 ») : les axes échangés,
-  **un jour par ligne et les heures de 00h à 24h en colonnes**, sur toute la
-  largeur de l'écran. Les missions qui se chevauchent ne se partagent plus
-  la largeur d'une colonne : elles s'empilent en sous-lignes, chacune avec
-  la largeur de sa durée et toutes ses informations lisibles — chaque ligne
-  passe à la ligne au lieu d'être coupée, la sous-ligne grandit. Une
-  mission courte est élargie à trois heures pour rester lisible (la partie
-  ajoutée est hachurée, `planning.TIMELINE_MIN_MINUTES`). Mêmes filtres, mêmes droits (un
-  chauffeur n'y voit que ses missions), même œil d'aperçu du PDF ; tout est
-  placé côté serveur (grille CSS d'une colonne par minute), sans script. Sur
-  téléphone, la frise défile de côté et s'ouvre sur la première mission de
-  la semaine. Le planning habituel reste en place, à un clic.
-  **Planning mensuel** (`/planning/mois`, entrée du menu) : tout le mois sur
-  un écran, une ligne par semaine (numérotée), une colonne par jour, et pour
-  chaque mission **son nom seul**, à la couleur du chauffeur — sans heures ;
-  les missions d'un jour suivent l'ordre des prises de service, et une
-  mission de nuit figure au seul jour de sa date. Flèches mois précédent /
-  suivant, « Aujourd'hui », filtre par chauffeur (un chauffeur ne voit que
-  ses missions). Un clic sur une mission ouvre sa fiche dans une
-  **sous-fenêtre** sans quitter le mois (panneau flottant,
-  `planning_month.js`), un clic ailleurs dans le jour en donne la liste. Une
-  mission modifiée dans la sous-fenêtre est mise à jour dans le mois sans
-  recharger la page.
+- **Planning** (`app/routes/planning.py`, `templates/planning/`) : une seule
+  page et **quatre vues**, à choisir dans le sélecteur du haut —
+  **Mensuel** (par défaut), **Hebdo**, **Hebdo V2**, **Agenda**. Les quatre
+  sont dans la page : passer de l'une à l'autre est immédiat, sans rien
+  recharger. Changer de mois, de semaine ou de chauffeur remplace le
+  calendrier sur place (`planning_views.js`). La vue, la date et le filtre
+  sont dans l'adresse (`/planning/?vue=mois|semaine|v2|agenda&date=…`) :
+  recharger la page, y revenir depuis une mission ou envoyer le lien redonne
+  le même écran. Les anciennes adresses `/planning/mois` et `/planning/v2`
+  y mènent. Un chauffeur ne voit que ses missions. Coloré par chauffeur
+  (couleur personnalisable sur la fiche chauffeur).
+  - **Mensuel** : une ligne par semaine (numérotée), une colonne par jour, et
+    pour chaque mission **son nom seul**, sans heures ; les missions d'un jour
+    suivent l'ordre des prises de service, et une mission de nuit figure au
+    seul jour de sa date. Un clic sur une mission ouvre sa fiche dans une
+    **sous-fenêtre** sans quitter le mois (panneau flottant,
+    `planning_month.js`), un clic ailleurs dans le jour en donne la liste. Une
+    mission modifiée dans la sous-fenêtre est mise à jour aussitôt.
+  - **Hebdo** : la grille horaire, un jour par colonne. La largeur d'un jour
+    s'ajuste en tirant le bord de son en-tête (au doigt comme à la souris) ;
+    les colonnes reprennent des largeurs égales au changement de semaine, ou
+    d'un double-clic sur la poignée. **Rien n'est coupé** : un bloc prend au
+    moins la hauteur de sa durée, et davantage si son contenu le demande (les
+    blocs voisins se décalent, `planning.js`) ; un jour où des missions se
+    chevauchent s'élargit d'autant (`MIN_EVENT_WIDTH` par mission), la grille
+    défilant alors de côté, avec la colonne des heures fixée à gauche.
+  - **Hebdo V2** : les axes échangés, **un jour par ligne et les heures de 00h
+    à 24h en colonnes**, sur toute la largeur de l'écran. Les missions qui se
+    chevauchent s'empilent en sous-lignes, chacune avec la largeur de sa durée
+    et toutes ses informations lisibles. Une mission courte est élargie à
+    trois heures pour rester lisible (la partie ajoutée est hachurée,
+    `planning.TIMELINE_MIN_MINUTES`). Tout est placé côté serveur (grille CSS
+    d'une colonne par minute). Sur téléphone, la frise défile de côté et
+    s'ouvre sur la première mission de la semaine.
+  - **Agenda** : les missions de la semaine en liste, jour par jour.
+
+  Dans les trois vues de la semaine, un clic sur une mission mène à son ordre
+  de mission, et un œil en ouvre le PDF dans un panneau flottant. Chaque
+  mission y porte deux lignes de plus : son vol, « 🛬 AF 1234 » (icône du sens
+  et numéro ; l'heure est dans l'infobulle), et « 13h00 - 18h30 », l'heure de
+  la première prise en charge et de la dernière dépose du Billet Collectif
+  (sans les mots, pour tenir dans un bloc) ; le flux iCalendar reprend la
+  phrase du vol et « Prise en charge 13h00 - Dépose 18h30 » dans sa
+  description. Les filtres sont repliés tant qu'aucun n'est actif.
+
   Flux **iCalendar** partageable (tout le monde, ou un
   chauffeur seul) : « Partager le calendrier » donne un bouton par agenda —
   Google Agenda (le chemin à suivre aussi pour Samsung Calendar et les autres

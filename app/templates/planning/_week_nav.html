@@ -1,6 +1,7 @@
-{# Légende, navigation de semaine et filtres, partagés par le Planning et le
-   Planning v2 : `endpoint` est la vue où mènent les flèches et le filtre,
-   chacune restant sur sa présentation. #}
+{# Légende, navigation de semaine et filtres, communs aux vues Hebdo, Hebdo V2
+   et Agenda. `view` est la vue où mènent les flèches et le filtre ; après un
+   changement de vue, planning_views.js y reporte la vue affichée, et suit
+   ces liens (data-nav) sans recharger la page. #}
 
 {% macro legend(drivers, own_only) %}
   {% if drivers and not own_only %}
@@ -16,9 +17,9 @@
    barre de filtres (sur téléphone, côte à côte sous les filtres), et en bas
    du calendrier. `rel` n'est posé que sur le premier exemplaire : un
    document n'a qu'une page précédente et qu'une page suivante. #}
-{% macro week_prev(endpoint, prev_date, driver_id, rel='') %}
-  <a class="week-nav week-nav--prev"
-     href="{{ url_for(endpoint, date=prev_date, driver_id=driver_id) }}"
+{% macro week_prev(view, prev_date, driver_id, rel='') %}
+  <a class="week-nav week-nav--prev" data-nav
+     href="{{ url_for('planning.calendar_view', vue=view, date=prev_date, driver_id=driver_id) }}"
      title="Semaine précédente"{% if rel %} rel="{{ rel }}"{% endif %}>
     <span class="week-nav__arrow" aria-hidden="true">←</span>
     {# L'espace avant le second mot compte : le CSS empile les deux mots,
@@ -27,18 +28,18 @@
   </a>
 {% endmacro %}
 
-{% macro week_next(endpoint, next_date, driver_id, rel='') %}
-  <a class="week-nav week-nav--next"
-     href="{{ url_for(endpoint, date=next_date, driver_id=driver_id) }}"
+{% macro week_next(view, next_date, driver_id, rel='') %}
+  <a class="week-nav week-nav--next" data-nav
+     href="{{ url_for('planning.calendar_view', vue=view, date=next_date, driver_id=driver_id) }}"
      title="Semaine suivante"{% if rel %} rel="{{ rel }}"{% endif %}>
     <span class="week-nav__arrow" aria-hidden="true">→</span>
     <span class="week-nav__label">Semaine <span class="week-nav__when">suivante</span></span>
   </a>
 {% endmacro %}
 
-{% macro week_nav_row(endpoint, prev_date, next_date, monday, filters, drivers, own_only) %}
+{% macro week_nav_row(view, prev_date, next_date, monday, filters, drivers, own_only) %}
   <div class="week-nav-row">
-    {{ week_prev(endpoint, prev_date, filters.driver_id, 'prev') }}
+    {{ week_prev(view, prev_date, filters.driver_id, 'prev') }}
 
   {# Replié par défaut : la semaine affichée se choisit aux flèches, le
      filtre chauffeur ne sert qu'à l'occasion. Ouvert d'office tant qu'un
@@ -48,8 +49,9 @@
       <span aria-hidden="true">🔎</span> Filtres
       {%- if filters.driver_id %}<span class="filter-panel__on">1 actif</span>{% endif %}
     </summary>
-  <form method="get" action="{{ url_for(endpoint) }}" class="card filter-bar"
+  <form method="get" action="{{ url_for('planning.calendar_view') }}" class="card filter-bar" data-nav
         style="display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end;">
+    <input type="hidden" name="vue" value="{{ view }}">
     {% if not own_only %}
     <div class="field" style="margin:0; min-width:180px;">
       <label>Chauffeur</label>
@@ -66,23 +68,23 @@
       <input type="date" name="date" value="{{ monday }}">
     </div>
     <button type="submit" class="btn btn--secondary">Afficher</button>
-    <a href="{{ url_for(endpoint, driver_id=filters.driver_id) }}" class="btn btn--secondary">Aujourd'hui</a>
+    <a href="{{ url_for('planning.calendar_view', vue=view, driver_id=filters.driver_id) }}" class="btn btn--secondary" data-nav>Aujourd'hui</a>
     {% if filters.driver_id %}
-    <a href="{{ url_for(endpoint, date=monday) }}" class="btn btn--ghost">Retirer le filtre</a>
+    <a href="{{ url_for('planning.calendar_view', vue=view, date=monday) }}" class="btn btn--ghost" data-nav>Retirer le filtre</a>
     {% endif %}
   </form>
   </details>
 
-    {{ week_next(endpoint, next_date, filters.driver_id, 'next') }}
+    {{ week_next(view, next_date, filters.driver_id, 'next') }}
   </div>
 {% endmacro %}
 
 {# Rappel des flèches sous le calendrier : sur téléphone, la page est longue
    et remonter en haut pour changer de semaine est pénible. Masqué sur écran
    large, où celles du haut restent visibles. #}
-{% macro week_nav_bottom(endpoint, prev_date, next_date, filters) %}
+{% macro week_nav_bottom(view, prev_date, next_date, filters) %}
   <div class="week-nav-row week-nav-row--bottom">
-    {{ week_prev(endpoint, prev_date, filters.driver_id) }}
-    {{ week_next(endpoint, next_date, filters.driver_id) }}
+    {{ week_prev(view, prev_date, filters.driver_id) }}
+    {{ week_next(view, next_date, filters.driver_id) }}
   </div>
 {% endmacro %}

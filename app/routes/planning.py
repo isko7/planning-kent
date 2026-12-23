@@ -1,13 +1,13 @@
 """
-Écran Planning (vue calendrier hebdomadaire des missions) + flux
-iCalendar public pour l'abonnement depuis Calendrier iPhone / Google
-Agenda (voir app/ical_service.py).
+Écran Planning (quatre vues des missions : le mois, la semaine de deux
+façons, l'agenda) + flux iCalendar public pour l'abonnement depuis
+Calendrier iPhone / Google Agenda (voir app/ical_service.py).
 """
 import secrets
 from calendar import Calendar
 from datetime import date, timedelta
 
-from flask import Blueprint, render_template, request, url_for, abort, Response
+from flask import Blueprint, abort, redirect, render_template, request, url_for, Response
 
 from app import repo
 from app.auth import current_user, is_admin
@@ -139,6 +139,12 @@ def _split_across_days(event):
     return [first, second]
 
 
+# Les vues de l'écran Planning, dans l'ordre du sélecteur. La première est
+# celle d'une adresse qui n'en demande aucune (menu, page d'accueil).
+VIEWS = {"mois": "Mensuel", "semaine": "Hebdo", "v2": "Hebdo V2", "agenda": "Agenda"}
+DEFAULT_VIEW = "mois"
+
+
 def _driver_scope():
     """(chauffeur affiché ou None pour tous, vue limitée à soi ?) : le filtre
     ?driver_id= pour un administrateur ; toute autre personne ne voit que
@@ -149,107 +155,23 @@ def _driver_scope():
     return (user["id"] if user else None), True
 
 
-def _week_context():
-    """La semaine demandée (?date=, ?driver_id=) et ses missions, découpées
-    en un segment par jour d'affichage : commun au Planning et au Planning
-    v2, qui ne diffèrent que par la présentation."""
-    raw_date = request.args.get("date")
+def _reference_date(today):
+    """Le jour demandé (?date=), qui fixe à la fois la semaine et le mois
+    affichés ; aujourd'hui s'il manque ou n'est pas lisible."""
     try:
-        ref_date = date.fromisoformat(raw_date) if raw_date else date.today()
+        day = date.fromisoformat(request.args.get("date") or "")
     except ValueError:
-        ref_date = date.today()
-    monday = ref_date - timedelta(days=ref_date.weekday())
-    week_days = [monday + timedelta(days=i) for i in range(7)]
-    driver_id, own_only = _driver_scope()
-
-    # Un jour avant le lundi : une mission commencée le dimanche soir se
-    # termine le lundi matin, elle doit apparaître sur cette semaine-là.
-    missions = repo.list_missions_for_planning(
-        (monday - timedelta(days=1)).isoformat(), week_days[-1].isoformat(),
-        driver_id=driver_id,
-    )
-    drivers = repo.list_drivers()
-    drivers_by_id = {d["id"]: d for d in drivers}
-
-    week_dates = {d.isoformat() for d in week_days}
-    events = []
-    for mission in missions:
-        for segment in _split_across_days(_build_event(mission, drivers_by_id)):
-            # Le jour d'avant n'est chargé que pour ses débordements : on
-            # ne garde que les segments qui tombent dans la semaine affichée.
-            if segment["date"] in week_dates:
-                events.append(segment)
-
-    return {
-        "events": events,
-        "week_days": week_days,
-        "monday": monday.isoformat(),
-        "week_number": monday.isocalendar()[1],
-        "prev_date": (monday - timedelta(days=7)).isoformat(),
-        "next_date": (monday + timedelta(days=7)).isoformat(),
-        "today_date": date.today().isoformat(),
-        "drivers": drivers,
-        "own_only": own_only,
-        "filters": {"driver_id": driver_id},
-    }
+        return today
+    return day if 2000 <= day.year <= 2100 else today
 
 
-@bp.route("/")
-def calendar_view():
-    context = _week_context()
-
-    # Vue agenda (mobile, rendue côté serveur — pas de JS requis) : mêmes
-    # événements, groupés par jour et triés (toute la journée en tête).
-    events_by_day = {d.isoformat(): [] for d in context["week_days"]}
-    for ev in context["events"]:
-        events_by_day[ev["date"]].append(ev)
-    for day_events in events_by_day.values():
-        day_events.sort(key=lambda e: (0, 0) if e["all_day"] else (1, e["span_start_min"]))
-
-    feed_url = (
-        url_for("planning.calendar_feed", token=CALENDAR_FEED_TOKEN, _external=True)
-        if CALENDAR_FEED_TOKEN else None
-    )
-
-    return render_template(
-        "planning/calendar.html",
-        events_by_day=events_by_day,
-        feed_enabled=bool(CALENDAR_FEED_TOKEN),
-        feed_url=feed_url,
-        suggested_token=None if CALENDAR_FEED_TOKEN else secrets.token_urlsafe(24),
-        **context,
-    )
-
-
-# ------------------------------------------------------ Planning mensuel
-def _month_from(value):
-    """'2026-12' -> date(2026, 12, 1) ; le mois en cours si ce n'est pas un
-    mois lisible."""
-    try:
-        month = date.fromisoformat(f"{value}-01")
-    except ValueError:
-        month = None
-    if month is None or not 2000 <= month.year <= 2100:
-        month = now_paris().date().replace(day=1)
-    return month
-
-
-@bp.route("/mois")
-def month_view():
-    """Tout un mois d'un coup d'œil : une ligne par semaine (numérotée), une
-    colonne par jour, et pour chaque mission son nom seul, à la couleur du
-    chauffeur. Pas d'heures : une mission figure au jour de sa date, dans
-    l'ordre des prises de service. Les semaines sont entières, les jours des
-    mois voisins compris."""
-    month = _month_from(request.args.get("mois"))
-    driver_id, own_only = _driver_scope()
-    weeks = Calendar().monthdatescalendar(month.year, month.month)
-    drivers = repo.list_drivers()
-    drivers_by_id = {d["id"]: d for d in drivers}
-
+def _month_context(day, today, missions, drivers_by_id):
+    """Vue Mensuel : une ligne par semaine (numérotée), une colonne par jour,
+    et pour chaque mission son nom seul, à la couleur du chauffeur. Pas
+    d'heures : une mission figure au jour de sa date, dans l'ordre des prises
+    de service. Les semaines sont entières, jours des mois voisins compris."""
     by_day = {}
-    for m in repo.list_missions(driver_id=driver_id, date_from=weeks[0][0].isoformat(),
-                                date_to=weeks[-1][-1].isoformat(), ascending=True):
+    for m in missions:
         by_day.setdefault(m["mission_date"], []).append({
             "name": m.get("mission_name") or m["reference"],
             "color": driver_color(drivers_by_id.get(m["driver_id"]) or {"id": m["driver_id"]}),
@@ -257,25 +179,129 @@ def month_view():
             # La même fiche, sans menu : celle de la sous-fenêtre.
             "embed_url": url_for("missions.detail_mission", mission_id=m["id"], embed=1),
         })
+    first = day.replace(day=1)
+
+    def anchor(month):
+        # Revenir au mois en cours, c'est revenir à aujourd'hui : les vues
+        # hebdomadaires y retrouvent la semaine en cours, pas la première.
+        return (today if (month.year, month.month) == (today.year, today.month)
+                else month.replace(day=1)).isoformat()
+
+    return {
+        "month": first,
+        "month_label": f"{MONTHS_FR[first.month - 1].capitalize()} {first.year}",
+        "prev_month": anchor(first - timedelta(days=1)),
+        "next_month": anchor(first + timedelta(days=31)),
+        "month_weeks": [
+            {"number": days[0].isocalendar()[1],
+             "days": [{"date": d, "missions": by_day.get(d.isoformat(), [])} for d in days]}
+            for days in _month_weeks(day)],
+    }
+
+
+def _month_weeks(day):
+    """Les semaines entières (lundi à dimanche) qui couvrent le mois."""
+    return Calendar().monthdatescalendar(day.year, day.month)
+
+
+def _week_events(monday, missions, drivers_by_id):
+    """Les missions de la semaine, découpées en un segment par jour
+    d'affichage : commun aux vues Hebdo, Hebdo V2 et Agenda."""
+    first, last = (monday - timedelta(days=1)).isoformat(), (monday + timedelta(days=6)).isoformat()
+    # Un jour avant le lundi : une mission commencée le dimanche soir se
+    # termine le lundi matin, elle doit apparaître sur cette semaine-là. On
+    # ne garde ensuite que les segments qui tombent dans la semaine.
+    week = [m for m in missions if first <= m["mission_date"] <= last]
+    repo.attach_stops(repo.attach_legs(week))
+    return [segment for mission in week
+            for segment in _split_across_days(_build_event(mission, drivers_by_id))
+            if first < segment["date"] <= last]
+
+
+@bp.route("/")
+def calendar_view():
+    """L'écran Planning : les quatre vues d'une même date, toutes dans la
+    page. Le sélecteur passe de l'une à l'autre sans rien redemander au
+    serveur (static/js/planning_views.js) ; ?vue= dit laquelle montrer."""
+    now = now_paris()
+    today = now.date()
+    day = _reference_date(today)
+    view = request.args.get("vue")
+    if view not in VIEWS:
+        view = DEFAULT_VIEW
+    driver_id, own_only = _driver_scope()
+    drivers = repo.list_drivers()
+    drivers_by_id = {d["id"]: d for d in drivers}
+
+    month_weeks = _month_weeks(day)
+    missions = repo.list_missions(
+        driver_id=driver_id, ascending=True,
+        date_from=(month_weeks[0][0] - timedelta(days=1)).isoformat(),
+        date_to=month_weeks[-1][-1].isoformat())
+
+    monday = day - timedelta(days=day.weekday())
+    week_days = [monday + timedelta(days=i) for i in range(7)]
+    events = _week_events(monday, missions, drivers_by_id)
+
+    # Vue Agenda : les mêmes missions, groupées par jour et triées (celles
+    # sans horaire en tête).
+    events_by_day = {d.isoformat(): [] for d in week_days}
+    for ev in events:
+        events_by_day[ev["date"]].append(ev)
+    for day_events in events_by_day.values():
+        day_events.sort(key=lambda e: (0, 0) if e["all_day"] else (1, e["span_start_min"]))
+
+    # Débuts de mission de la semaine (Hebdo V2) : la suite d'une mission de
+    # nuit, qui « commence » à minuit, ne compte pas.
+    starts = [ev["span_start_min"] for ev in events
+              if not ev["all_day"] and not ev["continued_from_previous_day"]]
 
     return render_template(
-        "planning/month.html",
-        month=month,
-        month_label=f"{MONTHS_FR[month.month - 1].capitalize()} {month.year}",
-        prev_month=f"{month - timedelta(days=1):%Y-%m}",
-        next_month=f"{month + timedelta(days=31):%Y-%m}",
-        weeks=[{"number": days[0].isocalendar()[1],
-                "days": [{"date": d, "missions": by_day.get(d.isoformat(), [])} for d in days]}
-               for days in weeks],
-        today=now_paris().date(),
+        "planning/index.html",
+        view=view,
+        views=VIEWS,
+        day=day.isoformat(),
+        today_date=today.isoformat(),
         drivers=drivers,
         own_only=own_only,
-        driver_id=driver_id,
+        filters={"driver_id": None if own_only else driver_id},
+        # Vues de la semaine
+        events=events,
+        events_by_day=events_by_day,
+        week_days=week_days,
+        monday=monday.isoformat(),
+        week_number=monday.isocalendar()[1],
+        prev_date=(monday - timedelta(days=7)).isoformat(),
+        next_date=(monday + timedelta(days=7)).isoformat(),
+        rows=_timeline_rows(week_days, events),
+        # Écran étroit : la frise défile jusqu'à la première mission de la
+        # semaine plutôt que de s'ouvrir sur la nuit.
+        first_minute=min(starts) if starts else 6 * 60,
+        # Ligne « maintenant », posée sur le jour courant à l'heure de Paris.
+        now_pct=round(100 * (now.hour * 60 + now.minute) / MINUTES_PER_DAY, 2),
+        # Partage du calendrier
+        feed_enabled=bool(CALENDAR_FEED_TOKEN),
+        feed_url=(url_for("planning.calendar_feed", token=CALENDAR_FEED_TOKEN, _external=True)
+                  if CALENDAR_FEED_TOKEN else None),
+        suggested_token=None if CALENDAR_FEED_TOKEN else secrets.token_urlsafe(24),
+        **_month_context(day, today, missions, drivers_by_id),
     )
 
 
-# ------------------------------------------------------------ Planning v2
-# Les axes du planning échangés : un jour par ligne, les heures de 00h00 à
+@bp.route("/mois", defaults={"view": "mois"}, endpoint="month_view")
+@bp.route("/v2", defaults={"view": "v2"}, endpoint="calendar_v2")
+def former_page(view):
+    """Anciennes pages à part, devenues des vues du Planning : les adresses
+    enregistrées (favoris, onglets restés ouverts) continuent de mener au
+    bon endroit."""
+    month = request.args.get("mois")
+    return redirect(url_for("planning.calendar_view", vue=view,
+                            date=request.args.get("date") or (f"{month}-01" if month else None),
+                            driver_id=request.args.get("driver_id", type=int)))
+
+
+# --------------------------------------------------------------- Hebdo V2
+# Les axes de la vue Hebdo échangés : un jour par ligne, les heures de 00h00 à
 # 24h00 de gauche à droite. Les missions d'un même jour qui se chevauchent
 # ne se partagent plus la largeur d'une colonne (illisible dès trois) : elles
 # s'empilent en sous-lignes, et chacune garde la largeur de sa durée.
@@ -330,29 +356,6 @@ def _timeline_rows(week_days, events):
             "count": sum(1 for ev in day_events if not ev.get("continued_from_previous_day")),
         })
     return rows
-
-
-@bp.route("/v2")
-def calendar_v2():
-    """Planning v2, à l'essai à côté du planning habituel : mêmes missions,
-    mêmes filtres, jours en lignes et heures en colonnes."""
-    context = _week_context()
-    now = now_paris()
-    # Débuts de mission de la semaine : la suite d'une mission de nuit, qui
-    # « commence » à minuit, ne compte pas.
-    timed = [ev["span_start_min"] for ev in context["events"]
-             if not ev.get("all_day") and not ev.get("continued_from_previous_day")]
-    return render_template(
-        "planning/calendar_v2.html",
-        rows=_timeline_rows(context["week_days"], context["events"]),
-        # Écran étroit : la frise défile jusqu'à la première mission de la
-        # semaine plutôt que de s'ouvrir sur la nuit.
-        first_minute=min(timed) if timed else 6 * 60,
-        # Ligne « maintenant », posée sur le jour courant à l'heure de Paris.
-        now_date=now.date().isoformat(),
-        now_pct=round(100 * (now.hour * 60 + now.minute) / MINUTES_PER_DAY, 2),
-        **context,
-    )
 
 
 def _ics_description(mission, event):

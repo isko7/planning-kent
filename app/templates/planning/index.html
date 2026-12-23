@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Planning{% endblock %}
+{# Sept colonnes demandent de la largeur ; Hebdo V2 prend celle de tout
+   l'écran (style.css). #}
+{% block container_class %}container--wide{% endblock %}
+{% block content %}
+  {# Œil de chaque mission : aperçu du PDF dans le panneau flottant. #}
+  {% include "missions/_pdf_tools.html" %}
+  {% from "planning/_week_nav.html" import legend, week_nav_row, week_nav_bottom %}
+
+  {# Les quatre vues sont dans la page : `data-view` dit laquelle se voit
+     (style.css), et le sélecteur ne change que lui — rien n'est rechargé.
+     Ses entrées restent de vrais liens : sans script, ou dans un nouvel
+     onglet, le serveur affiche la même vue. #}
+  <div class="planning" id="planning" data-view="{{ view }}">
+    <div class="planning-head">
+      <h1>Planning</h1>
+      <nav class="view-switch" aria-label="Vue du planning">
+        {% for key, label in views.items() %}
+        <a href="{{ url_for('planning.calendar_view', vue=key, date=day, driver_id=filters.driver_id) }}"
+           data-view-link="{{ key }}"{% if key == view %} aria-current="true"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+      {% if is_admin %}{% include "planning/_share_panel.html" %}{% endif %}
+    </div>
+
+    {# Remplacé d'un bloc au changement de date ou de filtre
+       (planning_views.js). #}
+    <div class="planning-body" id="planning-body">
+      <div class="planning-view" data-in="mois">
+        {% include "planning/_month.html" %}
+        {{ legend(drivers, own_only) }}
+      </div>
+      <div class="planning-view" data-in="semaine v2 agenda">
+        <h2 class="week-title">Semaine {{ week_number }} — du {{ monday | fmt_week_range }}</h2>
+        {{ legend(drivers, own_only) }}
+        {{ week_nav_row(view, prev_date, next_date, monday, filters, drivers, own_only) }}
+      </div>
+      <div class="planning-view" data-in="semaine">{% include "planning/_week_grid.html" %}</div>
+      <div class="planning-view" data-in="v2">{% include "planning/_timeline.html" %}</div>
+      <div class="planning-view" data-in="agenda">{% include "planning/_agenda.html" %}</div>
+      <div class="planning-view" data-in="semaine v2 agenda">
+        {{ week_nav_bottom(view, prev_date, next_date, filters) }}
+      </div>
+    </div>
+  </div>
+
+  <dialog class="quick-dialog month-dialog" id="month-dialog" aria-labelledby="month-dialog-title">
+    <div class="quick-dialog__form">
+      <h2 id="month-dialog-title"></h2>
+      <div class="month-dialog__list"></div>
+      <form method="dialog" class="btn-row"><button class="btn btn--secondary">Fermer</button></form>
+    </div>
+  </dialog>
+
+  <script src="{{ url_for('static', filename='js/planning.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/planning_views.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/planning_month.js') }}"></script>
+{% endblock %}
