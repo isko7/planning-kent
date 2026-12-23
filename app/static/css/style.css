@@ -1052,6 +1052,11 @@ button.month__num { cursor: pointer; }
   }
   .month-dialog__list .month__mission { letter-spacing: 0; }
 }
+/* Téléphones étroits (360 px, beaucoup de Samsung) : un rien plus serré, pour
+   couper moins de mots en fin de ligne. */
+@media (max-width: 380px) {
+  .month__day .month__mission { padding-inline: 1px; font-size: 8.5px; letter-spacing: -.35px; }
+}
 
 /* ------------------------------------------------------------ suivi de vol */
 /* Page « Suivi de vol » (tracking/index.html) : recherche par numéro ou par
