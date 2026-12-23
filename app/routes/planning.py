@@ -4,6 +4,7 @@ iCalendar public pour l'abonnement depuis Calendrier iPhone / Google
 Agenda (voir app/ical_service.py).
 """
 import secrets
+from calendar import Calendar
 from datetime import date, timedelta
 
 from flask import Blueprint, render_template, request, url_for, abort, Response
@@ -12,7 +13,7 @@ from app import repo
 from app.auth import current_user, is_admin
 from app.config import CALENDAR_FEED_TOKEN
 from app.ical_service import build_ics, local_to_utc
-from app.utils import (FLIGHT_DIRECTION_ICONS, driver_color, flight_direction_from_name,
+from app.utils import (FLIGHT_DIRECTION_ICONS, MONTHS_FR, driver_color, flight_direction_from_name,
                        flight_summary, fmt_hours_minutes, fmt_time, legs_time_summary, now_paris,
                        pickup_dropoff_label, pickup_dropoff_times, service_time_range)
 
@@ -138,6 +139,16 @@ def _split_across_days(event):
     return [first, second]
 
 
+def _driver_scope():
+    """(chauffeur affiché ou None pour tous, vue limitée à soi ?) : le filtre
+    ?driver_id= pour un administrateur ; toute autre personne ne voit que
+    ses propres missions."""
+    if is_admin():
+        return request.args.get("driver_id", type=int), False
+    user = current_user()
+    return (user["id"] if user else None), True
+
+
 def _week_context():
     """La semaine demandée (?date=, ?driver_id=) et ses missions, découpées
     en un segment par jour d'affichage : commun au Planning et au Planning
@@ -149,12 +160,7 @@ def _week_context():
         ref_date = date.today()
     monday = ref_date - timedelta(days=ref_date.weekday())
     week_days = [monday + timedelta(days=i) for i in range(7)]
-    driver_id = request.args.get("driver_id", type=int)
-    # Un chauffeur non administrateur ne voit que son propre planning.
-    own_only = not is_admin()
-    if own_only:
-        user = current_user()
-        driver_id = user["id"] if user else None
+    driver_id, own_only = _driver_scope()
 
     # Un jour avant le lundi : une mission commencée le dimanche soir se
     # termine le lundi matin, elle doit apparaître sur cette semaine-là.
@@ -212,6 +218,59 @@ def calendar_view():
         feed_url=feed_url,
         suggested_token=None if CALENDAR_FEED_TOKEN else secrets.token_urlsafe(24),
         **context,
+    )
+
+
+# ------------------------------------------------------ Planning mensuel
+def _month_from(value):
+    """'2026-12' -> date(2026, 12, 1) ; le mois en cours si ce n'est pas un
+    mois lisible."""
+    try:
+        month = date.fromisoformat(f"{value}-01")
+    except ValueError:
+        month = None
+    if month is None or not 2000 <= month.year <= 2100:
+        month = now_paris().date().replace(day=1)
+    return month
+
+
+@bp.route("/mois")
+def month_view():
+    """Tout un mois d'un coup d'œil : une ligne par semaine (numérotée), une
+    colonne par jour, et pour chaque mission son nom seul, à la couleur du
+    chauffeur. Pas d'heures : une mission figure au jour de sa date, dans
+    l'ordre des prises de service. Les semaines sont entières, les jours des
+    mois voisins compris."""
+    month = _month_from(request.args.get("mois"))
+    driver_id, own_only = _driver_scope()
+    weeks = Calendar().monthdatescalendar(month.year, month.month)
+    drivers = repo.list_drivers()
+    drivers_by_id = {d["id"]: d for d in drivers}
+
+    by_day = {}
+    for m in repo.list_missions(driver_id=driver_id, date_from=weeks[0][0].isoformat(),
+                                date_to=weeks[-1][-1].isoformat(), ascending=True):
+        by_day.setdefault(m["mission_date"], []).append({
+            "name": m.get("mission_name") or m["reference"],
+            "color": driver_color(drivers_by_id.get(m["driver_id"]) or {"id": m["driver_id"]}),
+            "url": url_for("missions.detail_mission", mission_id=m["id"]),
+            # La même fiche, sans menu : celle de la sous-fenêtre.
+            "embed_url": url_for("missions.detail_mission", mission_id=m["id"], embed=1),
+        })
+
+    return render_template(
+        "planning/month.html",
+        month=month,
+        month_label=f"{MONTHS_FR[month.month - 1].capitalize()} {month.year}",
+        prev_month=f"{month - timedelta(days=1):%Y-%m}",
+        next_month=f"{month + timedelta(days=31):%Y-%m}",
+        weeks=[{"number": days[0].isocalendar()[1],
+                "days": [{"date": d, "missions": by_day.get(d.isoformat(), [])} for d in days]}
+               for days in weeks],
+        today=now_paris().date(),
+        drivers=drivers,
+        own_only=own_only,
+        driver_id=driver_id,
     )
 
 

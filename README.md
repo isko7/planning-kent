@@ -99,8 +99,8 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   *Missions archivées*, d'où **Désarchiver** la ramène. Rien n'est supprimé
   (colonne `missions.archived_at`), et le planning continue d'afficher les
   missions archivées.
-- **Barre de navigation** : Planning, Ordres de mission, Devis,
-  *Paramétrage*, Plan de ramassage. *Paramétrage* est un menu déroulant qui
+- **Barre de navigation** : Planning, Planning mensuel, Ordres de mission,
+  Suivi de vol, Devis, *Paramétrage*, Plan de ramassage. *Paramétrage* est un menu déroulant qui
   réunit les écrans de référence, par groupes séparés d'un trait :
   **Personnel** et **Véhicules**, **Clients** et **Partenaires**, puis
   **Adresses** et **Templates**. Ce n'est qu'un regroupement de la barre —
@@ -355,6 +355,17 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   placé côté serveur (grille CSS d'une colonne par minute), sans script. Sur
   téléphone, la frise défile de côté et s'ouvre sur la première mission de
   la semaine. Le planning habituel reste en place, à un clic.
+  **Planning mensuel** (`/planning/mois`, entrée du menu) : tout le mois sur
+  un écran, une ligne par semaine (numérotée), une colonne par jour, et pour
+  chaque mission **son nom seul**, à la couleur du chauffeur — sans heures ;
+  les missions d'un jour suivent l'ordre des prises de service, et une
+  mission de nuit figure au seul jour de sa date. Flèches mois précédent /
+  suivant, « Aujourd'hui », filtre par chauffeur (un chauffeur ne voit que
+  ses missions). Un clic sur une mission ouvre sa fiche dans une
+  **sous-fenêtre** sans quitter le mois (panneau flottant,
+  `planning_month.js`), un clic ailleurs dans le jour en donne la liste. Une
+  mission modifiée dans la sous-fenêtre est mise à jour dans le mois sans
+  recharger la page.
   Flux **iCalendar** partageable (tout le monde, ou un
   chauffeur seul) : « Partager le calendrier » donne un bouton par agenda —
   Google Agenda (le chemin à suivre aussi pour Samsung Calendar et les autres
