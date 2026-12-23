@@ -202,15 +202,6 @@ a:hover { text-decoration: underline; }
 :root:not([data-theme="dark"]) .theme-toggle__sun,
 :root[data-theme="dark"] .theme-toggle__moon { display: none; }
 
-/* Écran d'ordinateur portable : la barre se resserre pour que le menu
-   entier d'un administrateur y tienne. */
-@media (min-width: 721px) and (max-width: 1400px) {
-  .topbar { gap: 16px; padding: 0 16px; }
-  .topbar__nav { gap: 2px; }
-  .topbar__nav a, .topbar__menu > summary { padding: 10px 8px; font-size: 13.5px; }
-  .topbar__user { gap: 8px; }
-}
-
 /* --------------------------------------------------------------- layout */
 .container { max-width: 1120px; margin: 0 auto; padding: 28px 24px 64px; }
 /* Le calendrier hebdomadaire : 7 colonnes horaires méritent la largeur
@@ -222,11 +213,6 @@ a:hover { text-decoration: underline; }
 }
 .page-head h1 { font-size: 22px; margin: 0; letter-spacing: -0.2px; }
 .page-head__actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-/* Bouton du volet des options du planning : téléphone seulement (voir la
-   règle sous 720 px). */
-.btn.planning-actions-toggle { display: none; }
-.planning-actions-toggle__chevron { transition: transform .15s; }
-.planning-actions-toggle[aria-expanded="true"] .planning-actions-toggle__chevron { transform: rotate(180deg); }
 .page-head .sub { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
 
 .card {
@@ -634,10 +620,25 @@ footer.app-footer { text-align: center; color: var(--muted); font-size: 12px; pa
 .driver-color-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; margin-right: 7px; vertical-align: middle; }
 
 /* ------------------------------------------------------------------ planning */
-/* Semaine affichée : l'information principale de l'écran Planning. */
+/* Une page, quatre vues : toutes sont là, `data-view` montre celle qu'on a
+   choisie (planning/index.html, planning_views.js). */
+.planning-view { display: none; }
+.planning[data-view="mois"] .planning-view[data-in~="mois"],
+.planning[data-view="semaine"] .planning-view[data-in~="semaine"],
+.planning[data-view="v2"] .planning-view[data-in~="v2"],
+.planning[data-view="agenda"] .planning-view[data-in~="agenda"] { display: block; }
+/* Pendant qu'on va chercher une autre date ; rien si la réponse est
+   immédiate. */
+.planning-body[aria-busy="true"] { opacity: .5; transition: opacity .2s .15s; }
+
+.planning-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 18px; }
+.planning-head h1 { margin: 0; font-size: 22px; letter-spacing: -0.2px; }
+.planning-head .share-panel { margin-left: auto; }
+
+/* Semaine affichée : l'information principale des vues hebdomadaires. */
 .week-title {
-  font-size: 20px; font-weight: 400; color: var(--ink-soft);
-  letter-spacing: -0.2px; margin-top: 4px;
+  margin: 0 0 14px; font-size: 20px; font-weight: 400; color: var(--ink-soft);
+  letter-spacing: -0.2px;
 }
 
 /* Navigation de semaine : une flèche de chaque côté du calendrier. */
@@ -693,11 +694,11 @@ footer.app-footer { text-align: center; color: var(--muted); font-size: 12px; pa
 .share-link-row { display: flex; gap: 8px; }
 .share-link-row input { flex: 1; font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 12.5px; }
 
-/* Grille hebdomadaire (desktop uniquement, cf. media query plus bas) */
+/* Vue Hebdo */
 /* overflow-x auto plutôt que hidden : une colonne élargie à la main
    dépasse la largeur de la page, la grille défile alors horizontalement. */
 .planning-grid {
-  display: none; border: 1px solid var(--line); border-radius: 10px;
+  border: 1px solid var(--line); border-radius: 10px;
   background: var(--surface); overflow-x: auto; overflow-y: hidden; margin-bottom: 20px;
 }
 .planning-grid__row { display: flex; }
@@ -726,10 +727,12 @@ footer.app-footer { text-align: center; color: var(--muted); font-size: 12px; pa
 .planning-grid__daycol-header.is-today .dom { color: var(--red-text); }
 
 .planning-grid__allday { border-bottom: 1px solid var(--line); }
-.planning-grid__allday-slot { flex: 1; border-left: 1px solid var(--line); padding: 3px; display: flex; flex-direction: column; gap: 3px; }
+/* min-width : un nom long ne doit pas élargir la case, elle se décalerait
+   des jours au-dessus et au-dessous. Il passe à la ligne. */
+.planning-grid__allday-slot { flex: 1; min-width: 0; border-left: 1px solid var(--line); padding: 3px; display: flex; flex-direction: column; gap: 3px; }
 .planning-allday-chip {
   display: block; font-size: 11px; font-weight: 700; color: #fff; padding: 3px 6px; border-radius: 4px;
-  text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-decoration: none; overflow: hidden; overflow-wrap: anywhere;
 }
 
 /* Pas de hauteur contrainte : la grille se déroule entièrement et c'est
@@ -850,30 +853,12 @@ footer.app-footer { text-align: center; color: var(--muted); font-size: 12px; pa
 .planning-chip__vehicle { font-size: 10.5px; color: var(--muted); opacity: .8; }
 .planning-chip__line { font-size: 11.5px; font-weight: 700; color: var(--ink-soft); }
 
-/* Vue par défaut, selon la largeur : grille en semaine sur un écran large,
-   agenda (cartes par jour) en dessous. */
-@media (min-width: 900px) {
-  .planning-agenda { display: none; }
-  .planning-grid { display: block; }
-}
-
-/* Le bouton de bascule (planning.js) fixe la vue, sur ordinateur comme sur
-   téléphone : ces règles-là priment sur les défauts ci-dessus. */
-body.planning-view-agenda .planning-agenda { display: block; }
-body.planning-view-agenda .planning-grid { display: none; }
-body.planning-view-grid .planning-agenda { display: none; }
-body.planning-view-grid .planning-grid { display: block; }
-
-/* ------------------------------------------------------------ planning v2 */
+/* --------------------------------------------------------------- Hebdo V2 */
 /* Un jour par ligne, les heures de 00h à 24h en colonnes (planning/
-   calendar_v2.html). Chaque ligne est une grille d'une colonne par minute ;
+   _timeline.html). Chaque ligne est une grille d'une colonne par minute ;
    les missions qui se chevauchent s'y empilent en sous-lignes. */
-.container--full { max-width: none; }
-.pv2-badge {
-  display: inline-block; vertical-align: middle; margin-left: 6px; padding: 2px 9px; border-radius: 20px;
-  background: var(--blue-bg); color: var(--blue-text); font-size: 11.5px; font-weight: 700;
-  letter-spacing: .2px; text-transform: uppercase;
-}
+/* Toute la largeur de l'écran : c'est elle qui donne leur place aux heures. */
+.container:has(.planning[data-view="v2"]) { max-width: none; }
 .pv2 { --pv2-label: 128px; }
 .pv2__head {
   display: grid; grid-template-columns: var(--pv2-label) minmax(0, 1fr);
@@ -984,19 +969,17 @@ body.planning-view-grid .planning-grid { display: block; }
 /* Sous 900 px, la grille garde des colonnes lisibles et défile
    horizontalement. */
 @media (max-width: 899px) {
-  body.planning-view-grid .planning-grid { overflow-x: auto; overflow-y: hidden; }
   /* Les trois rangées (jours, toute la journée, heures) partagent la même
      largeur : elles défilent ensemble sous l'ascenseur de .planning-grid. */
-  body.planning-view-grid .planning-grid__row { min-width: 760px; }
-  body.planning-view-grid .planning-grid__scroll { overflow: visible; }
+  .planning-grid__row { min-width: 760px; }
 }
 
-/* ------------------------------------------------------- planning mensuel */
-/* Le mois entier (planning/month.html) : une ligne par semaine, une colonne
+/* ---------------------------------------------------------------- Mensuel */
+/* Le mois entier (planning/_month.html) : une ligne par semaine, une colonne
    par jour, le nom des missions sur l'aplat de leur chauffeur. */
 .month-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; }
 .month-head__nav { display: flex; align-items: center; gap: 4px; margin-right: auto; }
-.month-head h1 { margin: 0; font-size: 22px; min-width: 190px; text-align: center; }
+.month-head h2 { margin: 0; font-size: 20px; min-width: 190px; text-align: center; }
 .month-head__arrow {
   display: flex; align-items: center; justify-content: center; width: 40px; height: 40px;
   border-radius: 50%; color: var(--ink); font-size: 28px; line-height: 1; padding-bottom: 4px;
@@ -1007,7 +990,7 @@ body.planning-view-grid .planning-grid { display: block; }
 /* La hauteur d'un tableau est un minimum : le mois remplit l'écran, et une
    semaine chargée s'allonge plutôt que de cacher des missions. */
 .month {
-  width: 100%; height: calc(100vh - 220px); margin-bottom: 14px; table-layout: fixed;
+  width: 100%; height: calc(100vh - 280px); margin-bottom: 14px; table-layout: fixed;
   border-collapse: collapse; background: var(--surface); border: 1px solid var(--line);
 }
 .month abbr { text-decoration: none; }
@@ -1038,10 +1021,10 @@ button.month__num { cursor: pointer; }
 @media (max-width: 720px) {
   .month-head { gap: 8px; }
   .month-head__nav { width: 100%; justify-content: space-between; }
-  .month-head h1 { min-width: 0; }
+  .month-head h2 { min-width: 0; }
   .month-head__filter { flex: 1; }
   /* Bord à bord : chaque pixel compte pour les noms. */
-  .month { width: calc(100% + 28px); margin-inline: -14px; border-inline: 0; height: calc(100vh - 230px); }
+  .month { width: calc(100% + 28px); margin-inline: -14px; border-inline: 0; height: calc(100vh - 290px); }
   .month__week { width: 20px; font-size: 10px; }
   .month__day { padding: 2px 1px 4px; }
   /* Le nom en entier, sur autant de lignes qu'il faut : coupé, on ne
@@ -1062,12 +1045,13 @@ button.month__num { cursor: pointer; }
 /* Page « Suivi de vol » (tracking/index.html) : recherche par numéro ou par
    aéroport, fiche d'un vol, tableau des arrivées / départs. */
 .ft-search { margin-bottom: 18px; }
-.ft-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--tint); }
-.ft-tab {
-  padding: 8px 14px; border-radius: 7px; font-size: 13.5px; font-weight: 700; color: var(--ink-soft);
+/* Sélecteur à volets, partagé avec les vues du planning. */
+.ft-tabs, .view-switch { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--tint); }
+.ft-tab, .view-switch a {
+  padding: 8px 14px; white-space: nowrap; border-radius: 7px; font-size: 13.5px; font-weight: 700; color: var(--ink-soft);
 }
-.ft-tab:hover { color: var(--ink); text-decoration: none; }
-.ft-tab.is-active { background: var(--surface); color: var(--red-text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.ft-tab:hover, .view-switch a:hover { color: var(--ink); text-decoration: none; }
+.ft-tab.is-active, .view-switch a[aria-current] { background: var(--surface); color: var(--red-text); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .ft-form { display: flex; flex-wrap: wrap; gap: 12px 14px; align-items: flex-end; margin-top: 16px; }
 .ft-form .field { margin: 0; }
 .ft-form__grow { flex: 1 1 220px; }
@@ -1274,10 +1258,16 @@ a.ft-row:hover { background: var(--hover-warm); text-decoration: none; }
   .page-head > .btn, .page-head > form .btn { justify-content: center; width: 100%; }
   .page-head__actions { width: 100%; }
   .page-head__actions > .btn, .page-head__actions > .share-panel { flex: 1 1 100%; justify-content: center; }
-  /* Planning : vue, Planning v2 et partage repliés derrière « Options du
-     planning » (planning.js) ; « Filtres » reste dehors. */
-  .btn.planning-actions-toggle { display: inline-flex; }
-  .planning-actions:not(.is-open) { display: none; }
+  /* Planning : le sélecteur de vue sur toute la largeur, le partage réduit à
+     son icône à côté — le calendrier arrive tout de suite. Le menu dit déjà
+     où l'on est : le titre ne reste que pour les lecteurs d'écran. */
+  .planning-head { gap: 8px; margin-bottom: 14px; }
+  .planning-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .view-switch { flex: 1; }
+  .view-switch a { flex: 1; padding: 9px 4px; text-align: center; font-size: 13px; }
+  .planning-head .share-panel > summary { padding: 9px 11px; }
+  .share-panel:not([open]) .share-panel__label { display: none; }
+  .planning-head .share-panel[open] { flex: 1 1 100%; }
   /* Fiche mission : les boutons de documents repassent sous le titre, sur
      toute la largeur — il n'y a plus de « coin supérieur droit » utile. */
   .mission-hero__docs { margin-left: 0; justify-content: flex-start; }
@@ -1311,7 +1301,7 @@ a.ft-row:hover { background: var(--hover-warm); text-decoration: none; }
   .week-nav__when { display: block; }
   .week-nav-row .filter-bar { width: 100%; }
   .week-nav-row--bottom { display: flex; margin: 16px 0 0; }
-  .week-title { font-size: 17px; }
+  .week-title { font-size: 17px; margin-bottom: 10px; }
 
   /* Bloc-notes : bandeau bas, pleine largeur, plutôt qu'une vignette. */
   .notes-panel { right: 10px; left: 10px; bottom: 10px; width: auto; }

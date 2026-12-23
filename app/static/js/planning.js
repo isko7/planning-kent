@@ -1,6 +1,7 @@
-// Vue Planning : positionnement des missions dans la grille hebdomadaire
-// (desktop). La vue agenda (mobile) est entièrement rendue côté serveur,
-// donc fonctionne même si ce script échoue à charger.
+// Vue Hebdo du planning : positionnement des missions dans la grille
+// horaire. Les autres vues sont entièrement rendues côté serveur.
+// planning_views.js s'en sert par window.KentPlanningGrid : render() après
+// chaque changement de date, show() quand la grille s'affiche.
 (function () {
   var HOUR_HEIGHT = 48; // px par heure, doit rester en phase avec le CSS
   // Largeur minimale d'une mission dans la grille : les jours où des
@@ -226,7 +227,7 @@
 
   // Place toutes les missions : colonnes selon les horaires, puis selon la
   // hauteur réelle des blocs, jusqu'à ce que plus rien ne bouge (deux ou
-  // trois passes suffisent). Grille masquée (vue agenda) : placement selon
+  // trois passes suffisent). Grille masquée (autre vue) : placement selon
   // les horaires seulement, repris quand elle s'affiche.
   function layoutGrid() {
     var measurable = gridVisible();
@@ -307,56 +308,6 @@
         copyText(input.value, copyBtn);
       });
     }
-  }
-
-  // Téléphone : bascule entre l'agenda (liste par jour, vue par défaut) et
-  // la grille hebdomadaire. Les deux vues sont déjà dans la page — seul le
-  // CSS change — et le choix est mémorisé d'un écran à l'autre.
-  var VIEW_KEY = "kent.planning.view";
-
-  // Deux vues, partout : la grille hebdomadaire et l'agenda (liste par
-  // jour). Sans choix mémorisé, le CSS décide selon la largeur — grille sur
-  // ordinateur, agenda sur téléphone. Le bouton fixe le choix, qui vaut
-  // alors pour les deux tailles d'écran.
-  function initViewToggle() {
-    var btn = document.getElementById("planning-view-toggle");
-    if (!btn) return;
-    var label = btn.querySelector("[data-view-label]") || btn;
-    var wide = window.matchMedia("(min-width: 900px)");
-
-    function current() {
-      if (document.body.classList.contains("planning-view-grid")) return "grid";
-      if (document.body.classList.contains("planning-view-agenda")) return "agenda";
-      return wide.matches ? "grid" : "agenda";  // défaut du CSS
-    }
-    function apply(view) {
-      document.body.classList.toggle("planning-view-grid", view === "grid");
-      document.body.classList.toggle("planning-view-agenda", view === "agenda");
-      btn.setAttribute("aria-pressed", view === "grid" ? "true" : "false");
-      if (view === "grid") layoutGrid();
-      // Le bouton annonce la vue vers laquelle il bascule.
-      label.textContent = view === "grid" ? "📋 Vue agenda" : "📅 Vue calendrier";
-    }
-    function remember(view) {
-      try {
-        localStorage.setItem(VIEW_KEY, view);
-      } catch (e) { /* tant pis, le choix ne survivra pas à la page */ }
-    }
-    var saved = null;
-    try {
-      saved = localStorage.getItem(VIEW_KEY);
-    } catch (e) { /* rien de mémorisé */ }
-
-    apply(saved === "grid" || saved === "agenda" ? saved : current());
-    btn.addEventListener("click", function () {
-      var view = current() === "grid" ? "agenda" : "grid";
-      apply(view);
-      remember(view);
-      // Grille affichée après coup : on la cale sur le jour courant plutôt
-      // que sur le lundi.
-      if (view === "grid") scrollToToday();
-    });
-    if (current() === "grid") scrollToToday();
   }
 
   // ------------------------------------------- largeur des colonnes
@@ -448,22 +399,6 @@
     if (col) grid.scrollLeft = Math.max(0, col.offsetLeft - 60);
   }
 
-  // Téléphone : « Options du planning » ouvre ou ferme le volet des boutons
-  // (vue, Planning v2, partage). Fermé à chaque chargement de page.
-  function initActionsToggle() {
-    var btn = document.getElementById("planning-actions-toggle");
-    var panel = document.getElementById("planning-actions");
-    if (!btn || !panel) return;
-    btn.addEventListener("click", function () {
-      var open = !panel.classList.contains("is-open");
-      panel.classList.toggle("is-open", open);
-      btn.setAttribute("aria-expanded", open ? "true" : "false");
-    });
-  }
-
-  renderGrid();
-  initActionsToggle();
-  initColumnResize();
   // Largeur de fenêtre changée (rotation du téléphone…) : les blocs n'ont
   // plus la même hauteur.
   var resizeTimer = null;
@@ -472,5 +407,9 @@
     resizeTimer = setTimeout(layoutGrid, 150);
   });
   initSharePanel();
-  initViewToggle();
+
+  window.KentPlanningGrid = {
+    render: function () { renderGrid(); initColumnResize(); },
+    show: function () { layoutGrid(); scrollToToday(); },
+  };
 })();

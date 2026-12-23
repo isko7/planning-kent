@@ -1,0 +1,36 @@
+{# Vue Hebdo : un jour par colonne, les heures de haut en bas. Les missions
+   y sont posées par static/js/planning.js, depuis #planning-events. #}
+<div class="planning-grid" id="planning-grid" data-today="{{ today_date }}">
+  <div class="planning-grid__row planning-grid__header">
+    <div class="planning-grid__gutter"></div>
+    {% for d in week_days %}
+    <div class="planning-grid__daycol-header {{ 'is-today' if d.isoformat() == today_date }}">
+      <div class="dow">{{ (d.isoformat() | day_label)[:3] }}</div>
+      <div class="dom">{{ d.day }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="planning-grid__row planning-grid__allday" id="planning-grid-allday">
+    <div class="planning-grid__gutter"></div>
+    {% for d in week_days %}
+    <div class="planning-grid__allday-slot" data-date="{{ d.isoformat() }}"></div>
+    {% endfor %}
+  </div>
+  <div class="planning-grid__scroll" id="planning-grid-scroll">
+    <div class="planning-grid__row planning-grid__body">
+      <div class="planning-grid__gutter planning-grid__gutter--hours">
+        {% for h in range(24) %}
+        <div class="planning-grid__hour">{{ '%02dh' % h }}</div>
+        {% endfor %}
+      </div>
+      {% for d in week_days %}
+      <div class="planning-grid__daycol {{ 'is-today' if d.isoformat() == today_date }}" data-date="{{ d.isoformat() }}">
+        {% for h in range(1, 24) %}
+        <div class="planning-grid__hline" style="top:{{ h * 48 }}px;"></div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+<script id="planning-events" type="application/json">{{ events | tojson }}</script>

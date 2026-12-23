@@ -1,0 +1,63 @@
+{# Vue Mensuel : tout le mois, le nom de chaque mission. #}
+<div class="month-head">
+  <div class="month-head__nav">
+    <a class="month-head__arrow" rel="prev" title="Mois précédent" aria-label="Mois précédent" data-nav
+       href="{{ url_for('planning.calendar_view', vue='mois', date=prev_month, driver_id=filters.driver_id) }}">‹</a>
+    <h2>{{ month_label }}</h2>
+    <a class="month-head__arrow" rel="next" title="Mois suivant" aria-label="Mois suivant" data-nav
+       href="{{ url_for('planning.calendar_view', vue='mois', date=next_month, driver_id=filters.driver_id) }}">›</a>
+  </div>
+  <a class="btn btn--secondary btn--sm" data-nav
+     href="{{ url_for('planning.calendar_view', vue='mois', driver_id=filters.driver_id) }}">Aujourd'hui</a>
+  {% if not own_only %}
+  {# Pas de bouton : le choix d'un chauffeur suffit (planning_views.js). #}
+  <form method="get" action="{{ url_for('planning.calendar_view') }}" class="month-head__filter" data-nav>
+    <input type="hidden" name="vue" value="mois">
+    <input type="hidden" name="date" value="{{ day }}">
+    <select name="driver_id" aria-label="Chauffeur" data-autosubmit>
+      <option value="">Tous les chauffeurs</option>
+      {% for d in drivers if d.active or d.id == filters.driver_id %}
+      <option value="{{ d.id }}" {{ 'selected' if d.id == filters.driver_id }}>{{ d.last_name }} {{ d.first_name }}</option>
+      {% endfor %}
+    </select>
+  </form>
+  {% endif %}
+</div>
+
+{# Une ligne par semaine, une colonne par jour. Une mission est un vrai lien
+   vers sa fiche (nouvel onglet au clic du milieu) ; planning_month.js
+   l'ouvre dans une sous-fenêtre au clic simple. #}
+<table class="month" id="month">
+  <thead>
+    <tr>
+      <th class="month__week" scope="col" title="Numéro de semaine"><abbr title="Semaine">S</abbr></th>
+      {% for label in ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'] %}
+      <th scope="col"{% if loop.last %} class="is-sunday"{% endif %}><abbr title="{{ label }}">{{ label[:3] }}</abbr></th>
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for week in month_weeks %}
+    <tr>
+      <th class="month__week" scope="row" title="Semaine {{ week.number }}">{{ week.number }}</th>
+      {% for day in week.days %}
+      <td class="month__day{{ ' is-out' if day.date.month != month.month }}{{ ' is-today' if day.date.isoformat() == today_date }}{{ ' is-sunday' if loop.last }}"
+          data-day="{{ day.date | fmt_day_header }}">
+        {# Le numéro (ou un clic ailleurs dans la case) ouvre la liste du
+           jour, en grand : plus facile à viser sur un téléphone. #}
+        {% if day.missions %}
+        <button type="button" class="month__num" data-day-open
+                aria-label="{{ day.date | fmt_day_header }} : {{ day.missions | length }} mission{{ 's' if day.missions | length > 1 }}">{{ day.date.day }}</button>
+        {% else %}
+        <span class="month__num">{{ day.date.day }}</span>
+        {% endif %}
+        {% for m in day.missions %}
+        <a class="month__mission" href="{{ m.url }}" data-embed="{{ m.embed_url }}"
+           style="--chip-color: {{ m.color }};" title="{{ m.name }}">{{ m.name }}</a>
+        {% endfor %}
+      </td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>

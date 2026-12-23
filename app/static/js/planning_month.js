@@ -1,10 +1,12 @@
-// Planning mensuel : une mission s'ouvre dans une sous-fenêtre (la fiche
-// entière, vue ?embed=1, dans le panneau de floating_panel.js), sans quitter
-// le mois. Un clic ailleurs dans un jour en donne la liste, en grand.
+// Vue Mensuel du planning : une mission s'ouvre dans une sous-fenêtre (la
+// fiche entière, vue ?embed=1, dans le panneau de floating_panel.js), sans
+// quitter le mois. Un clic ailleurs dans un jour en donne la liste, en grand.
 (function () {
-  const month = document.getElementById("month");
+  // Le mois est remplacé à chaque changement de date : on écoute son
+  // conteneur, qui reste.
+  const planning = document.getElementById("planning-body");
   const dialog = document.getElementById("month-dialog");
-  if (!month || !dialog) return;
+  if (!planning || !dialog) return;
 
   // ------------------------------------------------------- sous-fenêtre
   let float = null;
@@ -51,18 +53,10 @@
   }
 
   // Plus d'une page affichée : la fiche a pu être modifiée (chauffeur changé,
-  // donc la couleur…). Le mois est relu, sans recharger la page.
-  async function refreshIfChanged() {
-    const changed = pages > 1;
+  // donc la couleur…). Le planning est relu, sans recharger la page.
+  function refreshIfChanged() {
+    if (pages > 1) window.KentPlanning.refresh();
     pages = 0;
-    if (!changed) return;
-    try {
-      const resp = await fetch(window.location.href);
-      if (!resp.ok) return;
-      const page = new DOMParser().parseFromString(await resp.text(), "text/html");
-      const fresh = page.getElementById("month");
-      if (fresh) month.innerHTML = fresh.innerHTML;
-    } catch (e) { /* hors ligne : le mois affiché reste */ }
   }
 
   // ---------------------------------------------------- liste d'un jour
@@ -89,6 +83,6 @@
     const day = e.target.closest(".month__day");
     if (day) showDay(day);
   }
-  month.addEventListener("click", onClick);
+  planning.addEventListener("click", onClick);
   dialog.addEventListener("click", onClick);
 })();

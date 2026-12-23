@@ -1,0 +1,46 @@
+{# Vue Agenda : les missions de la semaine en liste, jour par jour. #}
+<div class="planning-agenda">
+  {% for d in week_days %}
+  <div class="planning-agenda__day {{ 'is-today' if d.isoformat() == today_date }}">
+    <div class="planning-agenda__day-head">{{ d.isoformat() | fmt_day_header }}</div>
+    {% set day_events = events_by_day[d.isoformat()] %}
+    {% if day_events %}
+      {% for ev in day_events %}
+      {# La carte entière mène à l'ordre de mission (lien étiré en CSS) ;
+         l'œil, au-dessus, ouvre l'aperçu du PDF dans le panneau. #}
+      <div class="planning-chip{{ ' planning-chip--continued' if ev.continued_from_previous_day }}" style="--chip-color: {{ ev.color }};">
+      <a href="{{ ev.url }}" class="planning-chip__open">
+        <span class="planning-chip__time">
+          {%- if ev.all_day -%}
+            Toute la journée
+          {%- elif ev.continued_from_previous_day -%}
+            veille {{ ev.start_time | fmt_time }} → {{ ev.end_time | fmt_time }}
+          {%- elif ev.continues_next_day -%}
+            {{ ev.start_time | fmt_time }} → {{ ev.end_time | fmt_time }} (+1j)
+          {%- else -%}
+            {{ ev.start_time | fmt_time }}–{{ ev.end_time | fmt_time }}
+          {%- endif -%}
+          {{- ' (' ~ ev.amplitude ~ ')' if ev.amplitude else '' -}}
+        </span>
+        <span class="planning-chip__title">{{ ev.title }}</span>
+        <span class="planning-chip__meta">{{ ev.driver_label }}</span>
+        {% if ev.vehicle %}<span class="planning-chip__vehicle">{{ ev.vehicle }}</span>{% endif %}
+        {% if ev.flight %}<span class="planning-chip__line" title="{{ ev.flight_text }}">{{ ev.flight_icon }} {{ ev.flight }}</span>{% endif %}
+        {% if ev.pickup_dropoff %}<span class="planning-chip__line" title="{{ ev.pickup_dropoff_text }}">{{ ev.pickup_dropoff }}</span>{% endif %}
+      </a>
+      <a class="planning-eye" href="{{ ev.pdf_url }}" target="_blank" rel="noopener"
+         data-pdf-preview data-pdf-title="Aperçu PDF — {{ ev.title }}"
+         title="Aperçu du PDF" aria-label="Aperçu du PDF de {{ ev.title }}">
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" fill="none"
+             stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/>
+        </svg>
+      </a>
+      </div>
+      {% endfor %}
+    {% else %}
+    <div class="planning-agenda__empty">Aucune mission</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
