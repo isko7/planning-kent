@@ -3,9 +3,15 @@
    vue (app/places.py:places_for_page). À inclure avant les scripts qui s'en
    servent (autocomplétion, liens Google Maps, estimations).
 
-   `stop_points` (fiche d'un OM) : les arrêts dont le point GPS a été posé sur
-   la carte (places.stop_points_for_page). Le formulaire n'en a pas besoin :
-   stop_point.js les lit dans ses lignes, au fil de la saisie. #}
+   `stop_points` (fiche d'un OM) : ce que la mission sait de ses lieux — ville
+   et adresse séparées, point GPS posé sur la carte
+   (places.MissionPlaces.for_page). Le formulaire n'en a pas besoin :
+   stop_point.js et leg_places.js les lisent dans ses lignes, au fil de la
+   saisie.
+
+   `kent-address-words` : les mots qui ne commencent pas une commune
+   (utils.py), pour lire une adresse tapée d'un bloc comme le serveur. #}
+<script type="application/json" id="kent-address-words">{{ (street_words + venue_words) | tojson }}</script>
 <script type="application/json" id="kent-places">{{ (places or []) | tojson }}</script>
 {% if stop_points %}
 <script type="application/json" id="kent-stop-points">{{ stop_points | tojson }}</script>

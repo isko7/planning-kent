@@ -285,58 +285,188 @@ def is_depot(text):
     return _fold(text) == _fold(DEPOT_LABEL)
 
 
-# Une adresse d'une seule ligne (celle du Plan de Ramassage, ou une
-# suggestion d'autocomplétion) vers les deux colonnes d'un arrêt de Billet
-# Collectif. Les fournisseurs n'écrivent pas pareil :
+# ------------------------------------------------- « Ville, adresse »
+# Partout dans l'application, un lieu s'écrit « Ville, adresse ». Sa ville et
+# son adresse sont connues séparément dès qu'on peut les avoir : colonnes de
+# l'arrêt, ville du trajet (mission_legs.from_city / to_city), suggestion
+# choisie. Ce qui suit ne sert qu'aux textes d'une seule ligne dont on ne sait
+# rien de plus — saisie libre, anciennes fiches —, écrits dans un ordre ou
+# dans l'autre :
 #   BAN     « 12 Rue de l'Exemple 00000 Exempleville »
 #   Google  « 12 Rue de l'Exemple, 00000 Exempleville, France »
-#   saisie  « 12 rue de l'Exemple, Exempleville »
-# Mots par lesquels commence un complément de lieu, pas une commune. Sans
-# eux, « 12 rue des Fleurs, Bâtiment B » ferait de « Bâtiment B » une ville :
-# mieux vaut une colonne Ville vide, que l'on complète à la main, qu'une
-# fausse commune recopiée sur le Billet Collectif et dans les trajets.
-_NOT_A_CITY = {
-    "batiment", "bat", "immeuble", "residence", "terminal", "terminaux",
-    "hall", "porte", "entree", "escalier", "etage", "appartement", "appt",
-    "lot", "zone", "zi", "za", "parking", "quai", "aile", "niveau", "bp", "cs",
-}
+#   saisie  « 12, rue de l'Exemple, Exempleville » ou « Exempleville, 12 rue… »
+# Une adresse contient souvent des virgules : aucune n'est prise pour la
+# séparation sans que ce qu'elle isole puisse être une commune.
+#
+# Même règle dans le navigateur (static/js/places.js:splitText), qui reçoit
+# les listes de mots ci-dessous dans la page (templates/_places.html).
+
+# Mots par lesquels commence une voie ou un complément d'adresse, jamais une
+# commune. Sans eux, « 12, rue des Fleurs, Bâtiment B » ferait de « Bâtiment
+# B » une ville : mieux vaut une Ville vide, que l'on complète à la main,
+# qu'une fausse commune recopiée sur les documents.
+STREET_WORDS = (
+    "rue", "r", "avenue", "av", "ave", "boulevard", "bd", "bld", "blvd", "place", "pl",
+    "chemin", "ch", "che", "route", "rte", "allee", "allees", "all", "impasse", "imp",
+    "square", "sq", "quai", "cours", "passage", "sentier", "ruelle", "esplanade", "promenade",
+    "rond-point", "rond point", "faubourg", "fbg", "lieu-dit", "lieudit", "lieu dit", "hameau",
+    "voie", "autoroute", "sortie", "parvis", "venelle", "traverse", "carrefour",
+    "batiment", "bat", "immeuble", "residence", "terminal", "terminaux", "hall", "porte",
+    "entree", "escalier", "etage", "appartement", "appt", "lot", "zone", "zi", "za", "zac",
+    "parking", "aile", "niveau", "bp", "cs", "acces", "portail", "face", "devant", "derriere",
+    "angle", "chez", "monsieur", "madame", "mr", "mme", "mlle", "m",
+)
+# Mots par lesquels commence le nom d'un lieu : pas une commune non plus,
+# mais ce qu'on cherche des yeux quand aucune ville n'est connue (le PDF le
+# met en gras). « Château » et « Port » n'y sont pas : trop de communes
+# commencent ainsi.
+VENUE_WORDS = (
+    "aeroport", "airport", "aerogare", "heliport", "gare", "station", "arret", "metro", "rer",
+    "tram", "bus", "hotel", "auberge", "restaurant", "brasserie", "cafe", "camping", "gite",
+    "domaine", "ferme", "chateau de", "palais", "lycee", "college", "ecole", "universite",
+    "campus", "faculte", "creche", "cfa", "iut", "hopital", "clinique", "ehpad", "foyer",
+    "maison", "tour", "mairie", "prefecture", "tribunal", "commissariat", "gendarmerie",
+    "caserne", "poste", "office", "eglise", "cathedrale", "basilique", "abbaye", "temple",
+    "mosquee", "synagogue", "cimetiere", "stade", "gymnase", "piscine", "salle", "parc",
+    "centre", "espace", "musee", "theatre", "cinema", "galerie", "magasin", "supermarche",
+    "hypermarche", "garage", "entreprise", "societe", "usine", "depot", "hangar", "club",
+)
 
 _COUNTRY_SUFFIX = re.compile(r",\s*France\s*$", re.IGNORECASE)
-_POSTAL_CITY = re.compile(r"^(?P<street>.*?)[\s,]+(?P<postcode>\d{5})\s+(?P<city>[^,]+)$")
-_LEADING_POSTCODE = re.compile(r"^\d{5}\s+")
+# « 12 Rue de l'Exemple 00000 Exempleville », « 00000 Exempleville » : ce qui
+# suit un code postal est la commune.
+_POSTCODE_CITY = re.compile(r"^(?:(?P<street>.*?)[\s-]+)?(?P<postcode>\d{5})\s+(?P<city>\D.*)$")
+# Chiffres qu'une commune peut porter : code postal, département entre
+# parenthèses, Cedex, arrondissement.
+_CITY_NUMBERS = re.compile(r"^\d{5}\s+|\s+\d{5}$|\s*\(\d{2,5}\)$|\s+cedex(?:\s+\d{1,2})?$",
+                           re.IGNORECASE)
+_DISTRICT = re.compile(r"^(?:paris|lyon|marseille)\s+\d{1,2}\s*(?:er|e|eme)?(?:\s+arrondissement)?$")
 
 
-def split_address_city(text):
-    """« 12 Rue de l'Exemple 00000 Exempleville » -> ('12 Rue de
-    l'Exemple', 'Exempleville'). Le code postal n'a pas de colonne sur un arrêt :
-    il sert de repère puis disparaît.
-
-    Sans code postal, c'est la dernière virgule qui sépare — mais seulement
-    si ce qui suit peut être une commune : « Aéroport Roissy CDG, Terminal 3 »
-    reste une adresse entière, faute de quoi le terminal passerait pour une
-    ville. Rien de reconnaissable : tout va dans l'adresse, la ville reste
-    vide (le libellé de trajet s'en accommode, voir mission_form.js)."""
-    value = _COUNTRY_SUFFIX.sub("", (text or "").strip()).strip(" ,")
-    if not value:
-        return "", ""
-    m = _POSTAL_CITY.match(value)
-    if m:
-        return m.group("street").strip(" ,"), m.group("city").strip()
-    street, sep, city = value.rpartition(",")
-    city = _LEADING_POSTCODE.sub("", city.strip())
-    if sep and _looks_like_city(city):
-        return street.strip(" ,"), city
-    return value, ""
+def _starts_with_word(text, words):
+    """Le texte commence-t-il par l'un de ces mots (accents, casse et points
+    d'abréviation mis à part) ?"""
+    head = " ".join(_fold(text).replace(".", " ").split()) + " "
+    return any(head.startswith(word + " ") for word in words)
 
 
-def _looks_like_city(text):
-    """Ce qui suit la dernière virgule peut-il être une commune ? Un chiffre
-    (« Terminal 3 ») ou un mot de complément de lieu (« Bâtiment B ») dit que
+def looks_like_city(text):
+    """Ce morceau d'adresse peut-il être une commune ? Un numéro
+    (« Terminal 3 »), un mot de voie ou de lieu (« rue », « gare ») dit que
     non. Ce n'est qu'un garde-fou : le doute profite à l'adresse entière."""
-    if not text or re.search(r"\d", text):
+    text = (text or "").strip()
+    if _DISTRICT.match(_fold(text)):
+        return True
+    name = _CITY_NUMBERS.sub("", text).strip()
+    if len(re.sub(r"[^a-z]", "", _fold(name))) < 2 or re.search(r"\d", name):
         return False
-    premier = (_fold(text).split() or [""])[0].strip(".")
-    return premier not in _NOT_A_CITY
+    return not _starts_with_word(name, STREET_WORDS + VENUE_WORDS)
+
+
+def _city_key(text):
+    """Clé de comparaison d'une commune, code postal mis à part."""
+    return " ".join(_fold(bare_city(text)).split())
+
+
+def bare_city(text):
+    """La commune sans son code postal : « 00000 Exempleville » -> « Exempleville »."""
+    return re.sub(r"^\d{5}\s+|\s+\d{5}$", "", (text or "").strip())
+
+
+def split_line(text, cities=()):
+    """Un lieu écrit sur une ligne -> (ville, adresse, ville_en_tete), la
+    ville vide si rien n'en désigne une — l'adresse est alors le texte entier.
+
+    Dans l'ordre : ce qui suit un code postal ; sinon le premier morceau
+    (« Exempleville, 12, rue de l'Exemple ») ou le dernier (« 12, rue de
+    l'Exemple, Exempleville »), selon celui qui peut être une commune. Si les
+    deux le peuvent, le premier l'emporte, c'est l'ordre de l'application —
+    sauf si seul le dernier fait partie des communes déjà connues (`cities`,
+    en clés _city_key : villes des arrêts, des adresses prédéfinies), ou si le
+    texte finit par « France », la signature de Google."""
+    raw = (text or "").strip()
+    value = _COUNTRY_SUFFIX.sub("", raw)
+    foreign_order = value != raw
+    value = value.strip(" ,")
+    parts = [part.strip() for part in value.split(",") if part.strip()]
+
+    for i, part in enumerate(parts):
+        match = _POSTCODE_CITY.match(part)
+        if not match or not re.search(r"[^\W\d_]", match.group("city")):
+            continue
+        city = match.group("city").strip()
+        street = (match.group("street") or "").strip()
+        rest = [p for p in parts[:i] + [street] + parts[i + 1:] if p and _city_key(p) != _city_key(city)]
+        return (city, ", ".join(rest), i == 0 and not street) if rest else ("", value, False)
+
+    if len(parts) < 2:
+        return "", value, False
+    first, last = looks_like_city(parts[0]), looks_like_city(parts[-1])
+    if first and last:
+        known_last = _city_key(parts[-1]) in cities and _city_key(parts[0]) not in cities
+        first = not (foreign_order or known_last)
+    if first:
+        return bare_city(parts[0]), ", ".join(parts[1:]), True
+    if last:
+        return bare_city(parts[-1]), ", ".join(parts[:-1]), False
+    return "", value, False
+
+
+def split_venue(address):
+    """(nom de lieu, reste) d'une adresse sans ville connue qui commence par
+    un lieu : « Aéroport de l'Exemple, Terminal 1 » -> (« Aéroport de
+    l'Exemple », « Terminal 1 »). Nom vide sinon."""
+    head, comma, rest = (address or "").partition(",")
+    if comma and rest.strip() and _starts_with_word(head, VENUE_WORDS):
+        return head.strip(), rest.strip()
+    return "", address
+
+
+def split_address_city(text, cities=()):
+    """(adresse, ville) d'un lieu écrit sur une ligne, pour les deux colonnes
+    d'un arrêt : « 12 Rue de l'Exemple 00000 Exempleville » -> (« 12 Rue de
+    l'Exemple », « Exempleville »). Le code postal n'a pas de colonne sur un
+    arrêt : il sert de repère puis disparaît. Rien de reconnaissable : tout va
+    dans l'adresse, la ville reste vide."""
+    city, address, _ = split_line(text, cities)
+    return address, city
+
+
+def join_place(city, address):
+    """« Ville, adresse », ou l'un des deux si l'autre manque."""
+    city, address = (city or "").strip(), (address or "").strip()
+    return f"{city}, {address}" if city and address else city or address
+
+
+def place_line(text):
+    """Un lieu écrit sur une ligne, remis dans l'ordre « Ville, adresse »."""
+    city, address, _ = split_line(text)
+    return join_place(city, address)
+
+
+def natural_address(text, cities=()):
+    """Le même dans l'ordre postal, « adresse, ville », celui qu'attendent
+    Google, la BAN et TomTom. Un texte déjà dans cet ordre est rendu tel
+    quel, code postal compris."""
+    city, address, city_first = split_line(text, cities)
+    if not city or not address or not city_first:
+        return (text or "").strip()
+    postcode = re.search(r"^\s*(\d{5})\s", text)
+    return f"{address}, {postcode.group(1) + ' ' if postcode else ''}{city}"
+
+
+def split_known_city(text, city):
+    """(ville, adresse) d'un « Ville, adresse » dont la ville est connue
+    (enregistrée avec le trajet, envoyée par le formulaire) : aucune virgule
+    n'est à deviner. None si le texte ne commence pas par cette ville — il a
+    été retouché depuis."""
+    text, city = (text or "").strip(), (city or "").strip()
+    if not city:
+        return None
+    head, rest = text[:len(city)], text[len(city):].strip()
+    if _fold(head) != _fold(city) or not rest.startswith(",") or not rest.strip(" ,"):
+        return None
+    return head, rest.strip(" ,")
 
 
 def fmt_week_range(monday):
@@ -437,15 +567,22 @@ def reschedule_stops(stops, start_date, start_time):
 LEG_ARROW = " → "
 
 
-def stop_place_label(stop):
-    """Libellé d'un arrêt tel qu'il apparaît dans un trajet : « VILLE,
-    adresse », ou l'un des deux si l'autre manque. Même règle que le bouton
-    « Générer les trajets depuis les arrêts » (mission_form.js)."""
+def stop_city_address(stop):
+    """(ville, adresse) d'un arrêt : ses deux colonnes. Ville laissée vide,
+    elle est cherchée dans l'adresse, où elle a pu être tapée."""
     city = (stop.get("city") or "").strip()
     address = (stop.get("address") or "").strip()
-    if city and address:
-        return f"{city}, {address}"
-    return city or address
+    if city:
+        return city, address
+    found, rest, _ = split_line(address)
+    return (found, rest) if found else ("", address)
+
+
+def stop_place_label(stop):
+    """Libellé d'un arrêt, sur la fiche comme dans un trajet : « Ville,
+    adresse », ou l'un des deux si l'autre manque. Même règle que le bouton
+    « Générer les trajets depuis les arrêts » (stop_point.js:stopLabel)."""
+    return join_place(*stop_city_address(stop))
 
 
 def _place_key(text):
@@ -763,4 +900,9 @@ def register_jinja_filters(app):
     app.jinja_env.filters["shuttle_number"] = shuttle_number
     app.jinja_env.filters["linkify"] = lambda text: Markup(linkify(text, styled=False))
     app.jinja_env.globals["flight_direction_from_name"] = flight_direction_from_name
+    app.jinja_env.filters["stop_place"] = stop_place_label
+    app.jinja_env.filters["place_line"] = place_line
+    # Lus par places.js (templates/_places.html) : une seule liste de mots.
+    app.jinja_env.globals["street_words"] = STREET_WORDS
+    app.jinja_env.globals["venue_words"] = VENUE_WORDS
     app.jinja_env.globals["flight_direction_icons"] = FLIGHT_DIRECTION_ICONS

@@ -126,7 +126,8 @@
   function buildRow(value, point, pass, stop) {
     const row = template.content.cloneNode(true).firstElementChild;
     const input = row.querySelector(".quote-stop__address");
-    if (value) input.value = value;
+    // Un détour n'a qu'un libellé libre : rien à y remettre en ordre.
+    if (value) input.value = pass ? value : KentPlaces.arrange(value);
     if (point) pointField(row).value = point;
     if (pass) row.dataset.pass = "1";
     if (stop) row.dataset.stop = JSON.stringify(stop);
@@ -136,7 +137,7 @@
       // Point GPS posé : le texte est un libellé, rien à chercher.
       skip: () => !!pointOf(row),
       onPick: (item) => {
-        input.value = item.label;
+        KentAddress.fill(input, item);
         changed();
       },
     });
@@ -175,15 +176,20 @@
   function openPoint(row) {
     if (!window.KentPointPicker) return;
     const point = pointOf(row);
+    // Un détour n'a qu'un libellé ; une adresse a sa ville à part.
+    const parts = isPass(row) ? { city: "", address: addressOf(row) } : KentPlaces.split(addressOf(row));
     KentPointPicker.open({
       title: "Point GPS",
       labelCaption: "Libellé *",
-      withCity: false,
-      label: row.querySelector(".quote-stop__address").value,
+      withCity: !isPass(row),
+      city: parts.city,
+      label: parts.address,
       point,
       near: rows().filter((other) => other !== row).map(pointOf),
       onSave: (result) => {
-        row.querySelector(".quote-stop__address").value = result.label;
+        const label = KentPlaces.join(result.city, result.label);
+        row.querySelector(".quote-stop__address").value = label;
+        if (result.city) KentPlaces.remember(label, { city: result.city, address: result.label });
         pointField(row).value = KentPlaces.formatPoint(result.point);
         renderPointButton(row);
         if (isPass(row)) detourChanged();
@@ -283,7 +289,7 @@
   // Plan de Ramassage (tours.js:forGoogle).
   function depotOr(label) {
     const folded = label.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-    return folded === DEPOT_FOLD ? (page.dataset.depotAddress || label) : label;
+    return folded === DEPOT_FOLD ? (page.dataset.depotAddress || label) : KentPlaces.natural(label);
   }
 
   function forGoogle(item) {
@@ -408,7 +414,10 @@
 
   async function viaTomTom(plan) {
     const body = new FormData();
-    plan.points.forEach((point) => body.append("address", forServer(point)));
+    plan.points.forEach((point) => {
+      body.append("address", forServer(point));
+      body.append("full", point.point ? "" : KentPlaces.fullAddress(point.label));
+    });
     const resp = await fetch(page.dataset.routeUrl, { method: "POST", body });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !data.ok) {
@@ -783,9 +792,14 @@
       ? "Google" : "la Base Adresse Nationale";
   }
 
-  // Un arrêt du plan sur une ligne : « adresse, ville », l'ordre que
-  // comprennent Google et TomTom.
-  const stopLine = (stop) => [stop.address, stop.city].filter(Boolean).join(", ");
+  // Un arrêt du plan sur une ligne : « Ville, adresse ». Google et TomTom le
+  // reçoivent dans l'ordre postal (places.js:natural) ; la ville et l'adresse
+  // lues restent connues séparément.
+  function stopLine(stop) {
+    const line = KentPlaces.join(stop.city, stop.address);
+    if (stop.city && stop.address) KentPlaces.remember(line, { city: stop.city, address: stop.address });
+    return line;
+  }
   // Ce que la ligne garde de l'arrêt lu, pour l'ordre de mission : sa ville
   // et son adresse ne servent que tant que la ligne n'est pas retouchée
   // (missions._quote_stops).
@@ -843,6 +857,12 @@
     return {
       rows: rows().map((row) => {
         const entry = { label: addressOf(row) };
+        // Ville et texte complet d'une adresse choisie dans les suggestions.
+        const known = KentPlaces.remembered(entry.label);
+        if (known) {
+          entry.city = known.city;
+          entry.full = known.full;
+        }
         if (pointField(row).value) entry.point = pointField(row).value;
         if (isPass(row)) entry.pass = true;
         const stop = stopOf(row);
@@ -867,9 +887,15 @@
       list = data.addresses.map((label, index) => ({ label, point: points[index], pass: passes[index] }));
     }
     list = (list || []).filter((entry) => entry && typeof entry === "object").slice(0, MAX_STOPS);
-    (list.length ? list : [{}, {}]).forEach((entry) => addRow(
-      String(entry.label || ""), entry.point || "", !!entry.pass && !!entry.point,
-      entry.stop && typeof entry.stop === "object" ? entry.stop : null));
+    (list.length ? list : [{}, {}]).forEach((entry) => {
+      const stop = entry.stop && typeof entry.stop === "object" ? entry.stop : null;
+      let label = String(entry.label || "");
+      // Devis enregistré quand un arrêt lu s'écrivait « adresse, ville ».
+      if (stop && stop.city && label === KentPlaces.join(stop.address, stop.city)) label = stopLine(stop);
+      const parts = KentPlaces.splitKnown(label, entry.city);
+      if (parts) KentPlaces.remember(label, Object.assign({ full: entry.full }, parts));
+      addRow(label, entry.point || "", !!entry.pass && !!entry.point, stop);
+    });
     // Cases cochées par défaut : absentes d'une saisie plus ancienne.
     departBox.checked = data.depart !== false;
     returnBox.checked = data.back !== false;
@@ -1141,6 +1167,13 @@
   });
   listEl.addEventListener("input", (e) => {
     if (e.target.matches(".quote-stop__address")) changed();
+  });
+  // Adresse tapée « adresse, ville » : remise dans l'ordre en quittant le
+  // champ — le trajet, lui, n'a pas changé.
+  listEl.addEventListener("change", (e) => {
+    if (!e.target.matches(".quote-stop__address") || isPass(e.target.closest("li"))) return;
+    KentPlaces.arrangeField(e.target);
+    save();
   });
   // Entrée dans une adresse : passer à la suivante (et la créer au besoin).
   listEl.addEventListener("keydown", (e) => {

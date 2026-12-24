@@ -72,12 +72,18 @@ function startRowDrag(grip, event) {
   body.addEventListener("lostpointercapture", onEnd);
 }
 
-function fillLegRow(tr, start, end, vehicleId, label) {
+// `cities` : villes du départ et de l'arrivée, quand elles sont connues
+// (leg_places.js).
+function fillLegRow(tr, start, end, vehicleId, label, cities) {
   tr.querySelector('[name="leg_start_time[]"]').value = start || "";
   tr.querySelector('[name="leg_end_time[]"]').value = end || "";
   const vSel = tr.querySelector('[name="leg_vehicle_id[]"]');
   if (vSel) vSel.value = vehicleId || "";
   tr.querySelector('[name="leg_label[]"]').value = label || "";
+  ["from", "to"].forEach((side, index) => {
+    const input = tr.querySelector(`[name="leg_${side}_city[]"]`);
+    if (input) input.value = (cities && cities[index]) || "";
+  });
 }
 
 function defaultVehicleValue() {
@@ -223,19 +229,12 @@ function syncRelayRemarks(tr, text, prev) {
 }
 
 // ------------------------------------------- autocomplétion d'adresse
-// Deux fournisseurs, choisis par le réglage global de l'écran Réglages
-// (/reglages), lu depuis #mission-form[data-address-provider] :
-// - "google" (par défaut) : Google Places, via la clé Maps JavaScript API
-//   chargée en page (voir mission_form.html). Se replie automatiquement
-//   sur la BAN si le script Google n'est pas chargé (clé absente).
-// - "gouv" : Base Adresse Nationale, gratuite et sans clé — et surtout
-//   elle renvoie la voie et la commune séparément, ce qui permet de
-//   remplir « Adresse » et « Ville » d'un seul clic.
-const BAN_URL = "https://api-adresse.data.gouv.fr/search/";
-let googlePlacesService = null;
-
+// La recherche est celle des autres écrans (address_autocomplete.js) : Google
+// Places ou Base Adresse Nationale, selon le réglage global de l'écran
+// Réglages, lu depuis #mission-form[data-address-provider]. Ici, le choix
+// d'une suggestion remplit deux colonnes : Ville et Adresse.
 function closeSuggestions() {
-  document.querySelectorAll(".addr-suggestions").forEach((el) => el.remove());
+  KentAddress.close();
 }
 
 function addressProvider() {
@@ -244,89 +243,27 @@ function addressProvider() {
 }
 
 function googleAvailable() {
-  return !!(window.google && google.maps && google.maps.places);
+  return KentAddress.googleReady();
 }
 
-function googlePlacePredictions(query) {
-  return new Promise((resolve) => {
-    if (!googleAvailable()) { resolve([]); return; }
-    if (!googlePlacesService) googlePlacesService = new google.maps.places.AutocompleteService();
-    googlePlacesService.getPlacePredictions(
-      { input: query, componentRestrictions: { country: "fr" }, language: "fr" },
-      (predictions) => resolve(predictions || [])
-    );
-  });
-}
-
-// Précision d'une suggestion Google, dans les termes de la BAN.
-function googleKind(types) {
-  if (types.includes("street_address") || types.includes("premise")) return "housenumber";
-  if (types.includes("route")) return "street";
-  if (types.includes("locality") || types.includes("postal_code")) return "municipality";
-  return "place";
-}
-
-// Renvoie une liste uniforme {label, name, city, kind}, quel que soit le
-// fournisseur — c'est ce que consomment la boîte de suggestions et la
-// vérification des adresses lues (stops_ocr.js). kind : précision du
-// résultat (housenumber, street, municipality…, termes de la BAN).
-async function fetchAddressSuggestions(query) {
-  if (addressProvider() === "google" && googleAvailable()) {
-    const predictions = await googlePlacePredictions(query);
-    return predictions.slice(0, 5).map((p) => {
-      const sf = p.structured_formatting || {};
-      const kind = googleKind(p.types || []);
-      // « 62 Rue …  |  Exempleville, France » ; pour une commune, son nom est le titre.
-      const city = kind === "municipality" ? (sf.main_text || "")
-        : (sf.secondary_text || "").split(",")[0].trim();
-      return { label: p.description, name: sf.main_text || p.description, city, kind };
-    });
-  }
-  try {
-    const resp = await fetch(BAN_URL + "?" + new URLSearchParams({ q: query, limit: "5" }));
-    const features = (await resp.json()).features || [];
-    return features.map((f) => ({
-      label: f.properties.label,
-      name: f.properties.name || f.properties.label,
-      city: f.properties.city || "",
-      kind: f.properties.type,
-    }));
-  } catch (e) {
-    return []; // hors ligne / API indisponible : on laisse la saisie libre
-  }
+// Aussi appelée par la vérification des adresses lues sur un plan
+// (stops_ocr.js).
+function fetchAddressSuggestions(query) {
+  return KentAddress.suggest(query, addressProvider());
 }
 
 // Numéro de la dernière recherche d'adresse : une réponse arrivée après une
 // frappe plus récente — ou après un choix — n'est plus attendue.
 let addressSearches = 0;
 
-// Une ligne de la boîte de suggestions. `it` : { label, name, city }, plus
-// `saved` pour une adresse prédéfinie, qui montre son adresse sous son nom.
-function addressSuggestionLine(input, it) {
-  const line = document.createElement("div");
-  line.className = "addr-suggestion";
-  if (it.saved) {
-    line.classList.add("addr-suggestion--saved");
-    const name = document.createElement("strong");
-    name.textContent = it.label;
-    const where = document.createElement("span");
-    where.className = "addr-suggestion__detail";
-    where.textContent = it.saved.address;
-    line.append(name, where);
-  } else {
-    line.textContent = it.label;
-  }
-  // mousedown plutôt que click : se déclenche avant le blur de l'input.
-  line.addEventListener("mousedown", (e) => {
-    e.preventDefault();
+function addressSuggestionLine(input, item) {
+  return KentAddress.suggestionLine(item, () => {
     addressSearches++;
     const tr = input.closest("tr");
-    input.value = it.name;
+    input.value = item.address || item.name;
     const cityInput = tr && tr.querySelector('[name="stop_city[]"]');
-    if (cityInput) cityInput.value = it.city || "";
-    closeSuggestions();
+    if (cityInput) cityInput.value = item.city || "";
   });
-  return line;
 }
 
 async function showAddressSuggestions(input) {
@@ -346,17 +283,14 @@ async function showAddressSuggestions(input) {
   // comme « Dépôt KENT » cède l'adresse de l'entreprise.
   if (window.KentPlaces) {
     KentPlaces.suggest(q).forEach((place) => {
-      const parts = KentPlaces.stopParts(place);
-      box.appendChild(addressSuggestionLine(input, {
-        label: place.name, name: parts.address, city: parts.city, saved: place,
-      }));
+      box.appendChild(addressSuggestionLine(input, KentAddress.savedItem(place)));
     });
   }
   if (box.children.length) input.parentNode.appendChild(box);
 
   const items = await fetchAddressSuggestions(q);
   if (search !== addressSearches || document.activeElement !== input) return;
-  items.forEach((it) => box.appendChild(addressSuggestionLine(input, it)));
+  items.forEach((item) => box.appendChild(addressSuggestionLine(input, item)));
   if (box.children.length && !box.parentNode) input.parentNode.appendChild(box);
 }
 
@@ -620,7 +554,7 @@ function legKey(tr) {
   // d'un arrêt relance le calcul, même si le libellé ne change pas.
   const fromPoint = KentRouteEstimate.knownPoint(from);
   const toPoint = KentRouteEstimate.knownPoint(to);
-  return { from, to, start, end, fromPoint, toPoint,
+  return { from, to, start, end,
            key: `${from}|${to}|${start}|${end}|${fromPoint}|${toPoint}` };
 }
 
@@ -643,10 +577,7 @@ async function estimateLegKm(tr) {
   const form = document.getElementById("mission-form");
   const missionDate = document.querySelector('[name="mission_date"]');
   const body = new FormData();
-  body.append("from", info.from);
-  body.append("to", info.to);
-  body.append("from_point", info.fromPoint);
-  body.append("to_point", info.toPoint);
+  KentRouteEstimate.appendPlaces(body, info.from, info.to);
   body.append("start_time", info.start);
   body.append("end_time", info.end);
   body.append("mission_date", missionDate ? missionDate.value : "");
@@ -1011,12 +942,14 @@ function airportPauseLabel() {
   return labels.find((text) => foldPlace(text).includes("attente")) || labels[0] || "Pause + Attente Clients";
 }
 
-function generateLegsFromStops() {
+// `withTimes` faux : les mêmes trajets, heures de début et de fin laissées
+// vides (bouton « … sans les heures »).
+function generateLegsFromStops(withTimes) {
   const stopRows = Array.from(document.querySelectorAll("#stops-body tr"));
   const stops = stopRows.map((tr) => ({
-    time: tr.querySelector('[name="stop_time[]"]').value,
-    address: tr.querySelector('[name="stop_address[]"]').value,
-    city: tr.querySelector('[name="stop_city[]"]').value,
+    time: withTimes ? tr.querySelector('[name="stop_time[]"]').value : "",
+    address: tr.querySelector('[name="stop_address[]"]').value.trim(),
+    city: tr.querySelector('[name="stop_city[]"]').value.trim(),
   })).filter((s) => s.address || s.city);
 
   if (stops.length === 0) {
@@ -1027,20 +960,21 @@ function generateLegsFromStops() {
   const legsBody = document.getElementById("legs-body");
   legsBody.innerHTML = "";
   const veh = defaultVehicleValue();
-  // Ville puis adresse.
-  const label = (s) => (s.city && s.address ? `${s.city}, ${s.address}` : (s.city || s.address));
+  // Ville puis adresse ; la ville part aussi à part, avec le trajet.
+  const label = (s) => KentPlaces.stopLabel(s.city, s.address);
+  const city = (s) => KentPlaces.split(label(s)).city;
   const first = stops[0];
   const last = stops[stops.length - 1];
 
-  const add = (start, end, vehicleId, lbl) => {
+  const add = (start, end, vehicleId, lbl, cities) => {
     addRow("legs-body", "leg-row-template");
-    fillLegRow(legsBody.lastElementChild, start, end, vehicleId, lbl);
+    fillLegRow(legsBody.lastElementChild, start, end, vehicleId, lbl, cities);
   };
 
   // Prise / fin de service : heures laissées vides, c'est le chauffeur qui
   // les renseigne (elles ne se déduisent pas des arrêts).
   add("", "", veh, `Prise de service - ${DEPOT}`);
-  add("", first.time, veh, `${DEPOT}${ARROW}${label(first)}`);
+  add("", first.time, veh, `${DEPOT}${ARROW}${label(first)}`, ["", city(first)]);
   // Prise en charge à l'aéroport : une pause d'attente des clients suit
   // l'arrivée (vol, bagages). Heures à renseigner.
   if (isAirportStop(first, label(first))) {
@@ -1048,9 +982,10 @@ function generateLegsFromStops() {
     togglePauseLabel(legsBody.lastElementChild.querySelector('[name="leg_vehicle_id[]"]'));
   }
   for (let i = 0; i < stops.length - 1; i++) {
-    add(stops[i].time, stops[i + 1].time, veh, `${label(stops[i])}${ARROW}${label(stops[i + 1])}`);
+    add(stops[i].time, stops[i + 1].time, veh, `${label(stops[i])}${ARROW}${label(stops[i + 1])}`,
+        [city(stops[i]), city(stops[i + 1])]);
   }
-  add(last.time, "", veh, `${label(last)}${ARROW}${DEPOT}`);
+  add(last.time, "", veh, `${label(last)}${ARROW}${DEPOT}`, [city(last), ""]);
   add("", "", veh, `Fin de service - ${DEPOT}`);
 }
 
@@ -1097,10 +1032,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (dateInput && missionDate && missionDate.value) dateInput.value = missionDate.value;
   });
 
-  const genBtn = document.getElementById("generate-legs-btn");
-  if (genBtn) genBtn.addEventListener("click", () => {
-    generateLegsFromStops();
-    scheduleLegsSummaryUpdate();
+  [["generate-legs-btn", true], ["generate-legs-no-times-btn", false]].forEach(([id, withTimes]) => {
+    const button = document.getElementById(id);
+    if (button) button.addEventListener("click", () => {
+      generateLegsFromStops(withTimes);
+      scheduleLegsSummaryUpdate();
+    });
   });
 
   const applyBtn = document.getElementById("apply-vehicle-all");

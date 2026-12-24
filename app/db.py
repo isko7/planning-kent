@@ -177,12 +177,18 @@ SCHEMA_STATEMENTS = [
         distance_m INT NULL,
         -- Points GPS du départ et de l'arrivée d'un trajet « A → B », posés
         -- sur une carte (bouton 📍 du formulaire) : ils remplacent le
-        -- libellé pour les itinéraires (voir app/places.py:leg_points).
+        -- libellé pour les itinéraires (voir app/places.py:MissionPlaces).
         -- NULL = aucun.
         from_latitude DOUBLE NULL,
         from_longitude DOUBLE NULL,
         to_latitude DOUBLE NULL,
         to_longitude DOUBLE NULL,
+        -- Villes du départ et de l'arrivée, quand elles sont connues (arrêt,
+        -- suggestion d'adresse choisie) : le libellé « Ville, adresse » se
+        -- coupe alors sans deviner, même si l'adresse contient des virgules.
+        -- NULL = non connue, elle est cherchée dans le texte.
+        from_city VARCHAR(120) NULL,
+        to_city VARCHAR(120) NULL,
         KEY idx_legs_mission (mission_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     """,
@@ -202,7 +208,7 @@ SCHEMA_STATEMENTS = [
         booking_ref VARCHAR(80),
         -- Point GPS posé à la main sur une carte (formulaire OM) : Google
         -- Maps, TomTom et Waze le reçoivent à la place du libellé, qui
-        -- reste libre (voir app/places.py:stop_points). NULL = aucun.
+        -- reste libre (voir app/places.py:MissionPlaces). NULL = aucun.
         latitude DOUBLE NULL,
         longitude DOUBLE NULL,
         KEY idx_stops_mission (mission_id)
@@ -374,6 +380,8 @@ MIGRATIONS = [
     "ALTER TABLE missions ADD COLUMN flight_direction VARCHAR(10) NULL",
     "ALTER TABLE missions ADD COLUMN flight_city VARCHAR(120) NULL",
     "ALTER TABLE missions ADD COLUMN flight_route VARCHAR(16) NULL",
+    "ALTER TABLE mission_legs ADD COLUMN from_city VARCHAR(120) NULL",
+    "ALTER TABLE mission_legs ADD COLUMN to_city VARCHAR(120) NULL",
 ]
 
 # Elargissements de colonnes existantes. Contrairement aux ALTER ... ADD

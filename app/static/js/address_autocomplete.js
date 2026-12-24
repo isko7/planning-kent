@@ -13,11 +13,12 @@
 //
 // Avec l'option `places`, les adresses prédéfinies (écran Adresses, voir
 // places.js) passent en tête des suggestions : choisie, l'une d'elles rend
-// son nom comme libellé, que le champ reçoit comme il recevrait « Dépôt
-// KENT ». Les champs d'adresse postale (fiche client) s'en passent.
+// son nom réparti en « Ville, adresse », que le champ reçoit comme il
+// recevrait « Dépôt KENT ». Les champs d'adresse postale (fiche client) s'en
+// passent.
 //
-// Le formulaire d'ordre de mission garde sa propre copie (mission_form.js) :
-// elle est liée à ses lignes d'arrêts et à la lecture des plans (stops_ocr.js).
+// Les arrêts du formulaire d'ordre de mission s'en servent aussi
+// (mission_form.js), avec leurs deux colonnes Ville et Adresse.
 window.KentAddress = (function () {
   const BAN_URL = "https://api-adresse.data.gouv.fr/search/";
   let autocompleteService = null;
@@ -76,8 +77,26 @@ window.KentAddress = (function () {
     return "place";
   }
 
-  // Liste uniforme : { label, name, street, postcode, city, kind, lat, lng,
-  // details() }. `name` : la voie (ou le lieu) sans la commune ; `kind` : la
+  // La commune et le reste de l'adresse d'une suggestion Google : le titre
+  // (« 12 Rue de l'Exemple », « Hôtel de l'Exemple ») et ce qui le suit
+  // (« Exempleville, France », ou « Rue de l'Exemple, Exempleville, France »
+  // pour un lieu). La commune est le dernier élément, pays mis à part.
+  function googleParts(prediction, kind) {
+    const text = prediction.structured_formatting || {};
+    const main = text.main_text || prediction.description;
+    const rest = (text.secondary_text || "").split(",").map((part) => part.trim())
+      .filter((part) => part && part.toLowerCase() !== "france");
+    // Pour une commune, son nom est le titre de la suggestion.
+    if (kind === "municipality") return { city: main, address: "" };
+    const city = rest.pop() || "";
+    return { city, address: [main].concat(rest).join(", ") };
+  }
+
+  // Liste uniforme : { label, name, address, street, postcode, city, kind,
+  // lat, lng, details() }. `label` : le texte complet du fournisseur, dans
+  // l'ordre postal ; `address` : l'adresse sans la commune (`city`), les deux
+  // parties de « Ville, adresse » (placeLabel). `name` : la voie (ou le lieu)
+  // sans la commune ; `kind` : la
   // précision du résultat, dans les termes de la BAN (housenumber, street,
   // municipality…) — c'est ce que lit la vérification des adresses d'un plan
   // (stops_ocr.js). `details()` complète voie / code postal / commune /
@@ -88,14 +107,14 @@ window.KentAddress = (function () {
       return (await predictions(query)).slice(0, 5).map((p) => {
         const parts = p.structured_formatting || {};
         const kind = googleKind(p.types || []);
+        const place = googleParts(p, kind);
         const item = {
           label: p.description,
           name: parts.main_text || p.description,
+          address: place.address,
           street: parts.main_text || p.description,
           postcode: "",
-          // Pour une commune, son nom est le titre de la suggestion.
-          city: kind === "municipality" ? (parts.main_text || "")
-            : (parts.secondary_text || "").split(",")[0].trim(),
+          city: place.city,
           kind,
           lat: null,
           lng: null,
@@ -112,6 +131,7 @@ window.KentAddress = (function () {
         const item = {
           label: props.label,
           name: props.name || props.label,
+          address: props.type === "municipality" ? "" : props.name || props.label,
           street: props.name || props.label,
           postcode: props.postcode || "",
           city: props.city || "",
@@ -127,14 +147,32 @@ window.KentAddress = (function () {
     }
   }
 
-  // Une adresse prédéfinie sous la forme d'une suggestion : son nom tient
-  // lieu de libellé — c'est lui que le champ reçoit, comme « Dépôt KENT ».
+  // Ce que reçoit un champ d'une seule ligne : « Ville, adresse ».
+  function placeLabel(item) {
+    return KentPlaces.join(item.city, item.address) || item.label;
+  }
+
+  // Remplit un champ d'une seule ligne avec la suggestion choisie. Sa ville,
+  // son adresse et le texte complet du fournisseur restent connus de la page
+  // (places.js:remember).
+  function fill(input, item) {
+    input.value = placeLabel(item);
+    if (!item.saved) {
+      KentPlaces.remember(input.value, { city: item.city, address: item.address, full: item.label });
+    }
+  }
+
+  // Une adresse prédéfinie sous la forme d'une suggestion : elle se répartit
+  // entre ville et adresse comme dans un arrêt (places.js:stopParts), et ce
+  // libellé la désigne partout, comme « Dépôt KENT » le dépôt.
   function savedItem(place) {
+    const parts = KentPlaces.stopParts(place);
     const item = {
       label: place.name,
+      address: parts.address,
       street: place.name,
       postcode: "",
-      city: place.city || "",
+      city: parts.city,
       lat: place.lat,
       lng: place.lng,
       saved: place,
@@ -147,8 +185,9 @@ window.KentAddress = (function () {
     document.querySelectorAll(".addr-suggestions").forEach((box) => box.remove());
   }
 
-  // Une ligne de la boîte de suggestions. Une adresse prédéfinie montre son
-  // nom, et son adresse en dessous.
+  // Une ligne de la boîte de suggestions, « Ville, adresse », avec le code
+  // postal s'il est connu : deux communes peuvent porter le même nom. Une
+  // adresse prédéfinie montre son nom, et son adresse en dessous.
   function suggestionLine(item, onPick) {
     const line = document.createElement("div");
     line.className = "addr-suggestion";
@@ -158,10 +197,16 @@ window.KentAddress = (function () {
       name.textContent = item.label;
       const where = document.createElement("span");
       where.className = "addr-suggestion__detail";
-      where.textContent = item.saved.address;
+      where.textContent = KentPlaces.label(item.saved.address);
       line.append(name, where);
     } else {
-      line.textContent = item.label;
+      line.textContent = [item.city, item.address].filter(Boolean).join(", ") || item.label;
+      if (item.postcode) {
+        const postcode = document.createElement("span");
+        postcode.className = "addr-suggestion__postcode";
+        postcode.textContent = item.postcode;
+        line.append(" ", postcode);
+      }
     }
     // mousedown plutôt que click : se déclenche avant le blur du champ.
     line.addEventListener("mousedown", (e) => {
@@ -223,5 +268,5 @@ window.KentAddress = (function () {
     });
   }
 
-  return { suggest, attach, close: closeAll, googleReady };
+  return { suggest, attach, close: closeAll, googleReady, suggestionLine, savedItem, placeLabel, fill };
 })();

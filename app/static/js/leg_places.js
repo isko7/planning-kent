@@ -14,7 +14,12 @@
 //   d'une ligne est souvent le départ de la suivante — reçoit le même point.
 //   Comme pour un arrêt, le libellé n'est alors plus cherché : liens Google
 //   Maps, estimations et kilomètres passent par le point (KentPlaces,
-//   places.mission_points côté serveur).
+//   places.MissionPlaces côté serveur).
+// - Chaque côté s'écrit « Ville, adresse ». Sa ville est gardée à part
+//   (champs cachés leg_from_city[] / leg_to_city[]) dès qu'elle est connue —
+//   arrêt, suggestion choisie, fenêtre du point GPS : une adresse qui
+//   contient des virgules ne peut alors pas être mal coupée. Un libellé tapé
+//   dans l'autre ordre est remis dans celui-là en quittant le champ.
 //
 // Ni recherche ni 📍 sur une pause, un relais ou une prise / fin de service :
 // leur libellé n'est pas un trajet.
@@ -27,6 +32,7 @@
   const NOT_DRIVING = ["pause", "relais"];
   const SIDES = ["from", "to"];
   const POINT_FIELDS = { from: "leg_from_point[]", to: "leg_to_point[]" };
+  const CITY_FIELDS = { from: "leg_from_city[]", to: "leg_to_city[]" };
   const SIDE_NAMES = { from: "du départ", to: "de l'arrivée" };
 
   const labelInput = (tr) => tr.querySelector('[name="leg_label[]"]');
@@ -35,6 +41,7 @@
     const input = pointInput(tr, side);
     return input ? KentPlaces.parsePoint(input.value) : null;
   };
+  const cityInput = (tr, side) => tr.querySelector(`[name="${CITY_FIELDS[side]}"]`);
   const legRows = () => Array.from(body.rows);
 
   // Les deux parties d'un libellé : { from, to } — `to` vide sans flèche.
@@ -52,6 +59,18 @@
     if (at < 0) return "from";
     const caret = input.selectionStart == null ? input.value.length : input.selectionStart;
     return caret <= at ? "from" : "to";
+  }
+
+  // La ville gardée pour ce côté, tant que son libellé commence par elle :
+  // { city, address }, ou null.
+  function knownParts(tr, side) {
+    const input = cityInput(tr, side);
+    return input ? KentPlaces.splitKnown(sideText(tr, side), input.value) : null;
+  }
+
+  function setCity(tr, side, city) {
+    const input = cityInput(tr, side);
+    if (input) input.value = city || "";
   }
 
   // Remplace une partie du libellé ; le curseur se pose là où la saisie
@@ -79,15 +98,24 @@
   }
 
   // ------------------------------------------------------- points GPS
-  // Les départs et arrivées posés sur la carte, pour KentPlaces : avant
-  // ceux des arrêts, comme places.mission_points.
-  KentPlaces.addPoints(() => {
+  // Ce que les trajets savent de leurs départs et arrivées — point posé sur
+  // la carte, ville —, pour KentPlaces : avant les arrêts, comme
+  // places.MissionPlaces.
+  KentPlaces.addLegs(() => {
     const list = [];
-    legRows().forEach((tr) => SIDES.forEach((side) => {
-      const point = pointOf(tr, side);
-      const label = sideText(tr, side);
-      if (point && label) list.push({ label, address: label, lat: point.lat, lng: point.lng });
-    }));
+    legRows().forEach((tr) => {
+      if (!labelInput(tr).value.includes("→")) return;
+      SIDES.forEach((side) => {
+        const point = pointOf(tr, side);
+        const parts = knownParts(tr, side);
+        const label = sideText(tr, side);
+        if (!label || !(point || parts)) return;
+        list.push({
+          label, city: parts ? parts.city : null, address: parts ? parts.address : null,
+          lat: point ? point.lat : null, lng: point ? point.lng : null,
+        });
+      });
+    });
     return list;
   });
 
@@ -123,20 +151,26 @@
     if (!window.KentPointPicker) return;
     const label = sideText(tr, side);
     const own = pointOf(tr, side);
+    const parts = KentPlaces.split(label);
     KentPointPicker.open({
       title: `Point GPS ${SIDE_NAMES[side]}`,
       labelCaption: "Libellé *",
-      withCity: false,
-      label,
+      city: parts.city,
+      label: parts.address,
       // Sans point à lui, le lieu connu (arrêt posé, adresse prédéfinie)
       // sert de départ à la carte.
       point: own || KentPlaces.point(label),
       near: legRows().flatMap((other) => SIDES.map((s) => (other === tr && s === side ? null : pointOf(other, s)))),
       onSave: (result) => {
-        setSide(tr, side, result.label);
+        const written = KentPlaces.join(result.city, result.label);
+        setSide(tr, side, written);
         const value = KentPlaces.formatPoint(result.point);
         pointInput(tr, side).value = value;
-        endsCiting(result.label).forEach(([other, s]) => { pointInput(other, s).value = value; });
+        setCity(tr, side, result.city);
+        endsCiting(written).forEach(([other, s]) => {
+          pointInput(other, s).value = value;
+          setCity(other, s, result.city);
+        });
         renderAll();
         refreshLegs();
       },
@@ -171,12 +205,28 @@
       // Un côté posé sur la carte : son libellé est libre, rien à chercher.
       skip: () => notATrip(tr) || !!pointOf(tr, side),
       onPick: (item) => {
-        setSide(tr, side, item.label);
+        setSide(tr, side, KentAddress.placeLabel(item));
+        setCity(tr, side, item.city);
         KentAddress.close();
         render(tr);
         refreshLegs();
       },
     });
+  }
+
+  // Un départ ou une arrivée tapé « adresse, ville » : remis dans l'ordre.
+  function arrange(tr) {
+    const input = labelInput(tr);
+    if (notATrip(tr) || !input.value.includes("→")) return;
+    const current = parts(input.value);
+    const arranged = {};
+    SIDES.forEach((side) => {
+      arranged[side] = KentPlaces.label(current[side]);
+      if (arranged[side] !== current[side]) setCity(tr, side, KentPlaces.split(current[side]).city);
+    });
+    if (arranged.from === current.from && arranged.to === current.to) return;
+    input.value = arranged.from + LEG_ARROW + arranged.to;
+    refreshLegs();
   }
 
   body.addEventListener("focusin", (e) => {
@@ -193,6 +243,7 @@
   });
   body.addEventListener("change", (e) => {
     const tr = e.target.closest("tr");
+    if (tr && e.target.matches('[name="leg_label[]"]')) arrange(tr);
     if (tr) render(tr);
   });
   new MutationObserver(renderAll).observe(body, { childList: true });

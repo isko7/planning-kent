@@ -34,8 +34,10 @@ from app.config import (
     PDF_ENGINE, WKHTMLTOPDF_BIN, PDF_RENDER_URL, PDF_RENDER_SECRET,
 )
 from app.flights import ensure_flight_route, paris_aeroport_flight_url
-from app.utils import (WEB_LINK_STYLE, day_label, flight_label, flight_summary, fmt_date_long,
-                       fmt_date_short, fmt_time, is_depot, linkify, shuttle_number)
+from app.places import SERVICE_LABEL, MissionPlaces, place_key, place_label, split_place
+from app.utils import (LEG_ARROW, WEB_LINK_STYLE, day_label, flight_label, flight_summary,
+                       fmt_date_long, fmt_date_short, fmt_time, is_depot, linkify, shuttle_number,
+                       split_venue, stop_city_address)
 
 LOGO_PATH = BASE_DIR / "app" / "static" / "img" / "logo.png"
 _logo_b64_cache = None
@@ -178,33 +180,45 @@ def _render_via_http(html: str) -> bytes:
     return out
 
 
-def _format_leg_label(label):
+def _place_html(text, known, stacked):
+    """Un lieu de trajet pour l'OM : ville en gras, puis l'adresse — dessous
+    (`stacked`) ou à la suite. Sans ville connue, l'adresse reste entière,
+    virgules comprises ; seul un nom de lieu en tête (« Aéroport de
+    l'Exemple, Terminal 1 ») est mis en avant de la même façon."""
+    if is_depot(text):
+        return f"<strong>{html.escape(text.strip())}</strong>"
+    city, address = split_place(text, known)
+    if not city:
+        city, address = split_venue(address)
+    if not city or not address:
+        return html.escape(city or address)
+    return f"<strong>{html.escape(city)}</strong>{'<br>' if stacked else ', '}{html.escape(address)}"
+
+
+def _format_leg_label(label, known=None, driving=False):
     """Formate un libellé de trajet pour l'OM.
 
-    - « VILLE1, adr1 → VILLE2, adr2 » (le format produit par « Générer les
-      trajets depuis les arrêts ») -> ("split", de_html, à_html), chaque
-      côté sur 2 lignes (ville en gras, adresse dessous) pour un rendu en
-      2 colonnes + flèche, comme le BC.
-    - tout le reste (pause, point de contrôle, relais, texte libre, ou une
-      seule adresse sans virgule) -> ("single", html) sur une cellule
-      fusionnée ; la ville est quand même mise en gras si le motif
-      "VILLE, adresse" est présent.
+    - « Ville 1, adresse 1 → Ville 2, adresse 2 » -> ("split", de_html,
+      à_html), chaque côté sur 2 lignes (ville en gras, adresse dessous) pour
+      un rendu en 2 colonnes + flèche, comme le BC. La ville est celle que la
+      mission connaît (`known`, places.MissionPlaces), sans se fier aux
+      virgules du libellé ;
+    - tout le reste (pause, point de contrôle, relais, texte libre) ->
+      ("single", html) sur une cellule fusionnée. La ville y est en gras
+      derrière une prise ou une fin de service, et quand la ligne n'est
+      qu'un lieu (`driving` : elle a un véhicule, ce n'est pas une pause).
     """
     if not label:
         return ("single", label)
-
-    def side_html(side, stacked):
-        if is_depot(side):
-            return f"<strong>{side.strip()}</strong>"
-        if ", " in side:
-            city, rest = side.split(", ", 1)
-            return f"<strong>{city}</strong>{'<br>' if stacked else ', '}{rest}"
-        return side
-
-    parts = label.split(" → ")
+    parts = label.split(LEG_ARROW)
     if len(parts) == 2:
-        return ("split", side_html(parts[0], True), side_html(parts[1], True))
-    return ("single", side_html(label, False))
+        return ("split", _place_html(parts[0], known, True), _place_html(parts[1], known, True))
+    service = SERVICE_LABEL.match(label)
+    if service and not is_depot(service.group(2)):
+        return ("single", html.escape(service.group(1)) + _place_html(service.group(2), known, False))
+    if (known and place_key(label) in known.parts) or (driving and place_label(label, known) == label):
+        return ("single", _place_html(label, known, False))
+    return ("single", html.escape(label))
 
 
 def _default_passenger_count(stops):
@@ -216,8 +230,9 @@ def _default_passenger_count(stops):
 def build_om_context(mission):
     driver = mission["driver"]
     legs = []
+    known = MissionPlaces(mission.get("stops"), mission["legs"])
     for leg in mission["legs"]:
-        formatted = _format_leg_label(leg["label"])
+        formatted = _format_leg_label(leg["label"], known, bool(leg.get("vehicle_plate")))
         leg_ctx = {
             "start_time": fmt_time(leg["start_time"]),
             "end_time": fmt_time(leg["end_time"]),
@@ -322,12 +337,14 @@ def build_bc_context(mission):
     stops = mission["stops"]
     stop_ctx = []
     for s in stops:
+        # Ville laissée vide : elle est cherchée dans l'adresse.
+        city, address = stop_city_address(s)
         stop_ctx.append({
             "stop_type": s["stop_type"],
             "date_label": fmt_date_short(s["stop_date"]),
             "time": fmt_time(s["stop_time"]),
-            "address": s["address"],
-            "city": s.get("city") or "",
+            "address": address,
+            "city": city,
         })
     return {
         "logo_base64": get_logo_base64(),

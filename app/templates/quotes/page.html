@@ -88,7 +88,7 @@
       <div class="quote-depot">
         <label class="checkbox-field"><input type="checkbox" id="quote-depart" checked> Départ du dépôt</label>
         <label class="checkbox-field"><input type="checkbox" id="quote-return" checked> Retour au dépôt</label>
-        <span class="hint">Dépôt KENT : {{ depot_address }}</span>
+        <span class="hint">Dépôt KENT : {{ depot_address | place_line }}</span>
       </div>
       <div class="hint" style="margin-bottom:10px;">Les adresses prédéfinies (menu Adresses) passent en tête
         des suggestions.</div>
@@ -100,7 +100,7 @@
             {# La boîte de suggestions se pose sous ce conteneur. #}
             <div class="tour-stop__input">
               <input type="text" class="quote-stop__address" autocomplete="off" spellcheck="false"
-                     placeholder="Adresse, ville — ou une adresse prédéfinie" aria-label="Adresse">
+                     placeholder="Ville, adresse — ou une adresse prédéfinie" aria-label="Adresse">
             </div>
             {# Point GPS posé sur la carte (📍), « lat,lng » ; vide : l'adresse
                est cherchée comme d'habitude. #}

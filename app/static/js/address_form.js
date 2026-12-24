@@ -74,10 +74,17 @@
     map.addListener("click", (e) => setPoint(e.latLng.toJSON()));
   }
 
-  // L'adresse retenue, sur une ligne : celle que rend le fournisseur,
-  // précédée du nom du lieu quand elle ne le dit pas — pour un aéroport,
-  // Google rend « 95700 Roissy-en-France, France » sans le nommer.
+  // L'adresse retenue, « Ville, adresse » : celle que rend le fournisseur,
+  // avec le nom du lieu quand elle ne le dit pas — pour un aéroport, Google
+  // rend « 95700 Roissy-en-France, France » sans le nommer. Sans position, le
+  // texte du fournisseur est gardé tel quel, code postal compris : c'est lui
+  // qui sera cherché.
   function fullAddress(item) {
+    const text = providerAddress(item);
+    return item.lat != null && item.lng != null ? KentPlaces.label(text) : text;
+  }
+
+  function providerAddress(item) {
     const label = (item.label || "").trim();
     const name = (item.name || "").trim();
     const fold = (text) => text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");

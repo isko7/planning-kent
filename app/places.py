@@ -15,6 +15,11 @@ tel quel en Adresse, avec la commune de son adresse en Ville. Les trajets
 générés depuis les arrêts écrivent ensuite « Ville, Adresse »
 (mission_form.js).
 
+C'est aussi ici que tout libellé de lieu se partage entre sa ville et son
+adresse (split_place), pour s'écrire partout « Ville, adresse » : d'après ce
+que la mission sait de ses arrêts et de ses trajets (MissionPlaces), sans
+interpréter les virgules, et en lisant le texte seulement à défaut.
+
 Un libellé désigne donc une adresse prédéfinie :
 - s'il est son nom, casse, accents et espaces en trop mis à part ;
 - s'il est « Ville, Lieu » pour un nom « Ville - Lieu » ;
@@ -29,7 +34,8 @@ import re
 import time
 
 from app import repo
-from app.utils import LEG_ARROW, _fold, split_address_city, stop_place_label
+from app.utils import (LEG_ARROW, _fold, is_depot, join_place, split_address_city,
+                       split_known_city, split_line, stop_city_address)
 
 log = logging.getLogger(__name__)
 
@@ -112,66 +118,87 @@ def coordinates_in(text):
     return (lat, lng) if -90 <= lat <= 90 and -180 <= lng <= 180 else None
 
 
-def stop_points(stops):
-    """Points GPS posés à la main sur les arrêts d'une mission, par libellé :
-    {clé : (lat, lng)}. Un arrêt y figure sous le libellé que les trajets
-    générés lui donnent (« Ville, Adresse », utils.stop_place_label) et sous
-    son adresse seule, qu'un trajet saisi à la main peut citer telle quelle.
-    Les fonctions d'itinéraire de routing.py le reçoivent en `points` : ce
-    point passe avant tout le reste, adresses prédéfinies comprises."""
-    points = {}
-    for stop in stops or []:
-        lat, lng = stop.get("latitude"), stop.get("longitude")
-        if lat is None or lng is None:
-            continue
-        for label in (stop_place_label(stop), stop.get("address")):
-            key = place_key(label)
-            if key:
-                points.setdefault(key, (float(lat), float(lng)))
-    return points
+def _stop_point(stop):
+    """(lat, lng) posé sur la carte pour cet arrêt, ou None."""
+    lat, lng = stop.get("latitude"), stop.get("longitude")
+    return (float(lat), float(lng)) if lat is not None and lng is not None else None
 
 
-def stop_points_for_page(stops):
-    """Les mêmes points pour le navigateur (#kent-stop-points, lu par
-    places.js) : les estimations de durée de la fiche s'en servent."""
-    return [{"label": stop_place_label(stop), "address": (stop.get("address") or "").strip(),
-             "lat": float(stop["latitude"]), "lng": float(stop["longitude"])}
-            for stop in stops or []
-            if stop.get("latitude") is not None and stop.get("longitude") is not None]
+class MissionPlaces:
+    """Ce qu'une mission sait de ses lieux, par libellé (place_key) :
+
+    - `points` : leur point GPS posé à la main, sur un arrêt ou sur le départ
+      / l'arrivée d'un trajet ; il passe avant tout le reste, adresses
+      prédéfinies comprises ;
+    - `parts` : leur (ville, adresse), prise dans les colonnes de l'arrêt ou
+      dans la ville enregistrée avec le trajet. Un trajet qui cite ce lieu
+      n'a donc aucune virgule à interpréter, quel que soit l'ordre dans
+      lequel il l'écrit ;
+    - `cities` : les communes déjà citées, qui départagent un texte ambigu
+      (utils.split_line).
+
+    Les trajets d'abord, puis les arrêts ; le premier renseigné gagne. Un
+    arrêt y figure sous « Ville, adresse », sous « adresse, Ville » et sous
+    son adresse seule. Les fonctions d'itinéraire de routing.py le reçoivent
+    en `known` ; le navigateur en a l'équivalent dans places.js."""
+
+    def __init__(self, stops=None, legs=None):
+        self.points, self.parts = {}, {}
+        self.cities = saved_cities()
+        self.records = []  # pour le navigateur (for_page)
+        for label, city, point in _leg_ends(legs):
+            self.learn(label, split_known_city(label, city), point)
+        stops = stops or []
+        homes = {}  # adresse seule -> villes : la même adresse peut exister dans deux villes
+        for stop in stops:
+            city, address = stop_city_address(stop)
+            homes.setdefault(place_key(address), set()).add(place_key(city))
+        for stop in stops:
+            city, address = pair = stop_city_address(stop)
+            point = _stop_point(stop)
+            self.learn(join_place(city, address), pair, point)
+            if city and address:
+                self.learn(f"{address}, {city}", pair, point)
+                alone = pair if len(homes[place_key(address)]) == 1 else None
+                self.learn(address, alone, point)
+                self.learn(stop.get("address"), alone, point)
+
+    def learn(self, label, pair=None, point=None):
+        """Retient ce qu'on sait de ce libellé : sa (ville, adresse), son
+        point GPS. Ce qui est déjà connu n'est pas remplacé."""
+        key = place_key(label)
+        if not key or not (pair or point):
+            return
+        if point:
+            self.points.setdefault(key, point)
+        if pair:
+            self.parts.setdefault(key, pair)
+            if pair[0]:
+                self.cities.add(place_key(pair[0]))
+        self.records.append({
+            "label": (label or "").strip(),
+            "city": pair[0] if pair else None, "address": pair[1] if pair else None,
+            "lat": point[0] if point else None, "lng": point[1] if point else None,
+        })
+
+    def for_page(self):
+        """La même chose pour le navigateur (#kent-stop-points, lu par
+        places.js) : les estimations de durée de la fiche s'en servent."""
+        return self.records
 
 
 def _leg_ends(legs):
-    """(libellé, (lat, lng)) de chaque départ ou arrivée de trajet dont le
-    point GPS a été posé sur la carte (formulaire OM, 📍 Départ / Arrivée)."""
+    """(libellé, ville enregistrée, (lat, lng) posé sur la carte) de chaque
+    départ et arrivée de trajet ; ville et point valent None s'ils manquent."""
     for leg in legs or []:
         origin, arrow, destination = (leg.get("label") or "").partition(LEG_ARROW)
         if not arrow:
             continue
         for label, prefix in ((origin, "from"), (destination, "to")):
             lat, lng = leg.get(f"{prefix}_latitude"), leg.get(f"{prefix}_longitude")
-            if label.strip() and lat is not None and lng is not None:
-                yield label.strip(), (float(lat), float(lng))
-
-
-def mission_points(stops, legs):
-    """Tous les points GPS posés à la main sur une mission, par libellé :
-    ceux des départs et arrivées de ses trajets (un point de passage qui
-    n'est pas un arrêt), puis ceux de ses arrêts (stop_points). C'est le
-    `points` que reçoivent les fonctions d'itinéraire de routing.py."""
-    points = {}
-    for label, point in _leg_ends(legs):
-        points.setdefault(place_key(label), point)
-    for key, point in stop_points(stops).items():
-        points.setdefault(key, point)
-    return points
-
-
-def mission_points_for_page(stops, legs):
-    """Les mêmes, pour le navigateur (#kent-stop-points) : départs et
-    arrivées des trajets d'abord, comme mission_points."""
-    return ([{"label": label, "address": label, "lat": point[0], "lng": point[1]}
-             for label, point in _leg_ends(legs)]
-            + stop_points_for_page(stops))
+            point = (float(lat), float(lng)) if lat is not None and lng is not None else None
+            if label.strip():
+                yield label.strip(), leg.get(f"{prefix}_city"), point
 
 
 def _entry(row):
@@ -198,6 +225,11 @@ def _entries():
             entries = entries or []
         _cache = (time.monotonic(), entries)
     return entries
+
+
+def saved_cities():
+    """Communes des adresses prédéfinies (clés place_key)."""
+    return {entry["city_key"] for entry in _entries() if entry["city_key"]}
 
 
 def forget_places():
@@ -230,7 +262,7 @@ def find_place(label):
     for entry in entries:
         if entry["key"] == key:
             return entry
-    city, sep, rest = (label or "").strip().partition(", ")
+    city, sep, rest = (label or "").strip().partition(",")
     if not sep:
         return None
     city_key, rest_key = place_key(city), place_key(rest)
@@ -247,19 +279,72 @@ def find_place(label):
     return None
 
 
-def place_point(label, points=None):
+def place_point(label, known=None):
     """(lat, lng) connus pour ce libellé, ou None — lieu inconnu, ou adresse
-    prédéfinie sans coordonnées GPS. Dans l'ordre : les points des arrêts de
-    la mission (`points`, voir stop_points), les adresses prédéfinies, puis
-    un libellé qui n'est lui-même que des coordonnées (coordinates_in)."""
-    if points:
-        point = points.get(place_key(label))
+    prédéfinie sans coordonnées GPS. Dans l'ordre : les points de la mission
+    (`known`, une MissionPlaces), les adresses prédéfinies, puis un libellé
+    qui n'est lui-même que des coordonnées (coordinates_in)."""
+    if known:
+        point = known.points.get(place_key(label))
         if point:
             return point
     entry = find_place(label)
     if entry:
         return entry["point"]
     return coordinates_in(label)
+
+
+def split_place(label, known=None):
+    """(ville, adresse) d'un libellé de lieu ; ville vide si on ne la connaît
+    pas, l'adresse est alors le libellé entier. Dans l'ordre : ce que la
+    mission en sait (`known`, une MissionPlaces), l'adresse prédéfinie qu'il
+    désigne, et seulement à défaut la lecture du texte (utils.split_line).
+    Même règle que places.js:split."""
+    text = (label or "").strip()
+    if not text or is_depot(text):
+        return "", text
+    pair = known.parts.get(place_key(text)) if known else None
+    if pair:
+        return pair
+    entry = find_place(text)
+    if entry:
+        address, city = stop_parts(entry)
+        return city, address
+    city, address, _ = split_line(text, known.cities if known else saved_cities())
+    return (city, address) if city else ("", text)
+
+
+def place_label(label, known=None):
+    """Le libellé remis dans l'ordre « Ville, adresse »."""
+    return join_place(*split_place(label, known))
+
+
+# « Prise de service - Exempleville, 1 rue de l'Exemple » : un lieu derrière
+# un intitulé.
+SERVICE_LABEL = re.compile(r"^((?:prise|fin) de service\s*-\s*)(.+)$", re.IGNORECASE)
+
+
+def arrange_legs(mission):
+    """Remet les trajets d'une mission en « Ville, adresse → Ville, adresse »,
+    quel que soit l'ordre dans lequel ils ont été enregistrés. Fait à la
+    lecture (repo.get_mission) : la fiche, le formulaire, les PDF, les emails
+    et les liens montrent tous le même libellé. Les textes libres (pause,
+    relais, point de contrôle sans flèche) restent tels quels."""
+    legs = mission.get("legs") or []
+    known = MissionPlaces(mission.get("stops"), legs)
+    for leg in legs:
+        label = leg.get("label") or ""
+        origin, arrow, destination = label.partition(LEG_ARROW)
+        service = SERVICE_LABEL.match(label)
+        if arrow:
+            ends = [split_place(origin, known), split_place(destination, known)]
+            leg["label"] = LEG_ARROW.join(join_place(city, address) for city, address in ends)
+            # La ville reconnue reste avec le trajet : relu ou réenregistré,
+            # son libellé se coupe au même endroit.
+            leg["from_city"], leg["to_city"] = [city or None for city, _address in ends]
+        elif service:
+            leg["label"] = service.group(1) + place_label(service.group(2), known)
+    return mission
 
 
 def places_for_page():

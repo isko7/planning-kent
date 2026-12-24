@@ -19,8 +19,7 @@ from app.email_service import (send_mission_email, send_bulk_email,
 from app.flight_tracking import flightradar24_click_params
 from app.flights import (FlightLookupError, ensure_flight_route, lookup_flight, paris_aeroport_flight_url,
                          search_flights)
-from app.places import (find_place, mission_points, mission_points_for_page,
-                        parse_coordinates, place_key, places_for_page, stop_parts)
+from app.places import MissionPlaces, parse_coordinates, places_for_page, split_place
 from app.routing import (estimate_route, format_duration, add_minutes,
                          build_driver_itinerary_url, build_driver_waze_urls,
                          build_leg_maps_url, build_mission_itinerary_url, leg_places,
@@ -30,9 +29,10 @@ from app.utils import (
     DEFAULT_PARTNER_EMAIL_BODY, DEFAULT_PARTNER_EMAIL_SUBJECT, FLIGHT_DIRECTION_ICONS,
     FLIGHT_DIRECTIONS, LEG_ARROW, _fold, flight_summary,
     balance_passenger_counts, day_label, fmt_date_full, fmt_date_long, fmt_date_short,
-    fmt_hours_minutes, fmt_time, is_depot, is_valid_time, legs_distance_summary,
+    fmt_hours_minutes, fmt_time, is_depot, is_valid_time, join_place, legs_distance_summary,
     legs_time_summary, normalize_flight_number, normalize_time, now_paris, parse_iso_date,
-    service_time_range, shuttle_number, split_address_city, split_emails,
+    place_line, service_time_range, shuttle_number, split_emails, split_known_city,
+    stop_place_label,
 )
 
 bp = Blueprint("missions", __name__, url_prefix="/missions")
@@ -73,6 +73,10 @@ def _parse_legs(form):
     # Points GPS du départ et de l'arrivée (📍 du formulaire, « lat,lng »).
     from_points = form.getlist("leg_from_point[]")
     to_points = form.getlist("leg_to_point[]")
+    # Leurs villes, quand elles sont connues autrement qu'en lisant le texte
+    # (arrêt, suggestion choisie, fenêtre du point GPS).
+    from_cities = form.getlist("leg_from_city[]")
+    to_cities = form.getlist("leg_to_city[]")
     n = max(len(starts), len(ends), len(vehicle_ids), len(labels))
     legs = []
     for i in range(n):
@@ -105,8 +109,18 @@ def _parse_legs(form):
             "from_longitude": start_point[1] if start_point else None,
             "to_latitude": end_point[0] if end_point else None,
             "to_longitude": end_point[1] if end_point else None,
+            "from_city": _leg_city(origin, _at(from_cities, i)),
+            "to_city": _leg_city(destination, _at(to_cities, i)),
         })
     return legs
+
+
+def _leg_city(place, city):
+    """Ville à enregistrer avec un côté de trajet : celle du champ caché,
+    tant que le libellé commence encore par elle — retouché à la main, il
+    n'en dit plus rien."""
+    known = split_known_city(place, city)
+    return known[0] if known else None
 
 
 def _form_point(text):
@@ -331,18 +345,20 @@ def estimate_leg_duration():
     # Heure de début prioritaire ; à défaut, heure de fin (arriver à l'heure).
     start_time = request.form.get("start_time", "").strip() or None
     end_time = request.form.get("end_time", "").strip() or None
-    # Point GPS déjà connu du navigateur pour l'un des deux lieux (arrêt
-    # posé sur la carte, adresse prédéfinie) : il sert tel quel.
-    points = {}
-    for label, field in ((origin, "from_point"), (destination, "to_point")):
-        point = _form_point(request.form.get(field))
-        if point:
-            points[place_key(label)] = point
+    # Ce que le navigateur sait des deux lieux : le point GPS (arrêt posé sur
+    # la carte, adresse prédéfinie), qui sert tel quel, et la ville séparée de
+    # l'adresse, sans virgule à interpréter.
+    known = MissionPlaces()
+    for label, side in ((origin, "from"), (destination, "to")):
+        city = request.form.get(f"{side}_city", "").strip()
+        address = request.form.get(f"{side}_address", "").strip()
+        known.learn(label, (city, address) if city else None,
+                    _form_point(request.form.get(f"{side}_point")))
     try:
         result = estimate_route(
             origin, destination,
             mission_date=request.form.get("mission_date") or None,
-            start_time=start_time, end_time=end_time, points=points,
+            start_time=start_time, end_time=end_time, known=known,
         )
     except RoutingError as e:
         return jsonify({"ok": False, "error": str(e)}), 502
@@ -406,7 +422,17 @@ def _is_depot_stop(address):
     """Le dépôt n'est pas un arrêt de voyageurs : le Plan de Ramassage le
     propose (bouton « + Dépôt KENT ») pour boucler l'itinéraire, mais sur un
     ordre de mission ce sont les trajets qui en partent et y reviennent."""
-    return is_depot(address) or _fold(address) == _fold(DEPOT_ADDRESS)
+    return is_depot(address) or _fold(place_line(address)) == _fold(place_line(DEPOT_ADDRESS))
+
+
+def _line_parts(label, city=None):
+    """(adresse, ville) d'un lieu écrit sur une ligne (Plan de Ramassage,
+    devis), pour les deux colonnes d'un arrêt. `city` : la ville que la page
+    connaît, si le texte commence toujours par elle ; à défaut l'adresse
+    prédéfinie que le texte désigne, puis sa lecture (places.split_place)."""
+    known = split_known_city(label, city)
+    city, street = known or split_place(label)
+    return street, city
 
 
 def _tour_stops(form):
@@ -415,7 +441,8 @@ def _tour_stops(form):
     affiché à l'écran.
 
     - l'adresse d'une ligne est en un seul morceau, les deux colonnes de
-      l'arrêt sont séparées ici (split_address_city) ;
+      l'arrêt sont séparées ici (_line_parts), avec la ville que la page
+      connaît quand l'adresse vient d'une suggestion ;
     - le dernier arrêt est proposé en dépose et les autres en prise en
       charge : la forme d'un ramassage, qui fait aussi porter la somme des
       voyageurs à la dépose (balance_passenger_counts). Rien n'est figé, le
@@ -424,20 +451,13 @@ def _tour_stops(form):
       encore choisie (mission_form.js:syncStopDates)."""
     addresses = form.getlist("tour_address[]")
     times = form.getlist("tour_time[]")
+    cities = form.getlist("tour_city[]")
     stops = []
     for i, raw in enumerate(addresses):
         address = (raw or "").strip()
         if not address or _is_depot_stop(address):
             continue
-        known = find_place(address)
-        if known:
-            # Adresse prédéfinie : l'arrêt la reçoit comme au choix d'une
-            # suggestion du formulaire — « Ville - Lieu » réparti entre Ville
-            # et Adresse, un autre nom en Adresse avec sa commune en Ville —,
-            # ce que les trajets générés reconnaîtront.
-            street, city = stop_parts(known)
-        else:
-            street, city = split_address_city(address)
+        street, city = _line_parts(address, _at(cities, i))
         stops.append({
             "stop_type": "prise_en_charge",
             "stop_date": "", "stop_time": normalize_time(_at(times, i).strip()),
@@ -472,7 +492,7 @@ def _quote_stops(rows):
       — sens, date, heure, voyageurs —, et sa ville et son adresse telles
       que lues tant que la ligne n'a pas été retouchée ;
     - sinon l'adresse se répartit entre Ville et Adresse comme celles du
-      Plan de Ramassage (_tour_stops), et sans sens connu le dernier arrêt
+      Plan de Ramassage (_line_parts), et sans sens connu le dernier arrêt
       est une dépose, les autres des prises en charge ;
     - un point GPS posé sur le devis devient celui de l'arrêt."""
     stops = []
@@ -483,12 +503,13 @@ def _quote_stops(rows):
         if not label or _is_depot_stop(label):
             continue
         read = row.get("stop") if isinstance(row.get("stop"), dict) else {}
-        read_line = ", ".join(str(read.get(k) or "").strip() for k in ("address", "city") if read.get(k))
-        if read and read_line == label:
-            street, city = str(read.get("address") or "").strip(), str(read.get("city") or "").strip()
+        read_street, read_city = (str(read.get(k) or "").strip() for k in ("address", "city"))
+        # Ligne non retouchée : dans l'ordre d'aujourd'hui, ou « adresse,
+        # ville » pour un devis enregistré avant.
+        if label in (join_place(read_city, read_street), join_place(read_street, read_city)):
+            street, city = read_street, read_city
         else:
-            known = find_place(label)
-            street, city = stop_parts(known) if known else split_address_city(label)
+            street, city = _line_parts(label, str(row.get("city") or ""))
         point = _form_point(row.get("point"))
         count = read.get("count")
         stops.append({
@@ -621,8 +642,7 @@ def _billing_summary(mission):
 
     lines = []
     for s in stops:
-        place = ", ".join(p for p in [(s.get("city") or "").strip(),
-                                      (s.get("address") or "").strip()] if p)
+        place = stop_place_label(s)
         if not place:
             continue
         label = "Prise en charge" if s["stop_type"] == "prise_en_charge" else "Dépose"
@@ -648,15 +668,15 @@ def detail_mission(mission_id):
     # missions.estimer-duree n'est pas dans auth.DRIVER_ENDPOINTS) — le
     # chauffeur, lui, reçoit l'itinéraire par email.
     itinerary_url = None
+    known = MissionPlaces(mission["stops"], mission["legs"])
     vehicles = _mission_vehicles(mission)
     quick_edit = {}
     if is_admin():
         # Arrêts posés sur la carte : leur point remplace le libellé.
-        points = mission_points(mission["stops"], mission["legs"])
         for leg in mission["legs"]:
             leg["route_from"], leg["route_to"] = leg_places(leg) or (None, None)
-            leg["maps_url"] = build_leg_maps_url(leg, points)
-        itinerary_url = build_mission_itinerary_url(mission["legs"], points)
+            leg["maps_url"] = build_leg_maps_url(leg, known)
+        itinerary_url = build_mission_itinerary_url(mission["legs"], known)
         # Fenêtres « Changer de chauffeur » / « Changer de véhicule ».
         quick_edit = {"drivers": _driver_choices(mission),
                       "vehicles": _vehicle_choices(vehicles)}
@@ -672,7 +692,7 @@ def detail_mission(mission_id):
                             google_maps_api_key=GOOGLE_MAPS_API_KEY if is_admin() else "",
                             depot_address=DEPOT_ADDRESS,
                             places=places_for_page() if is_admin() else [],
-                            stop_points=mission_points_for_page(mission["stops"], mission["legs"]) if is_admin() else [],
+                            stop_points=known.for_page() if is_admin() else [],
                             linked_missions=linked, embed=embed)
 
 
@@ -1168,12 +1188,12 @@ def _itinerary_lines(mission):
     Liste vide si la mission n'a pas deux lieux de conduite exploitables."""
     legs = mission.get("legs") or []
     # Arrêts et trajets posés sur la carte : le chauffeur est guidé vers leur point.
-    points = mission_points(mission.get("stops"), legs)
-    maps_url = build_driver_itinerary_url(legs, points)
+    known = MissionPlaces(mission.get("stops"), legs)
+    maps_url = build_driver_itinerary_url(legs, known)
     if not maps_url:
         return []
     lignes = [f"Itinéraire : {maps_url}", ""]
-    waze = build_driver_waze_urls(legs, points)
+    waze = build_driver_waze_urls(legs, known)
     if waze:
         # Arrêts numérotés : l'ordre de passage se lit d'un coup d'oeil, et
         # le numéro fait partie du libellé du lien. Pas de ligne vide entre
@@ -1311,7 +1331,9 @@ def _bulk_email_defaults(missions, partner=None):
             groups[key] = {"name": f"{driver['last_name']} {driver['first_name']}", "rows": []}
             order.append(key)
         legs = m.get("legs") or []
-        time_range = f"{fmt_time(legs[0]['start_time'])}-{fmt_time(legs[-1]['end_time'])}" if legs else ""
+        start, end = (fmt_time(legs[0]["start_time"]), fmt_time(legs[-1]["end_time"])) if legs else ("", "")
+        # Trajets générés sans les heures : la date seule, pas un tiret isolé.
+        time_range = f"{start}-{end}" if start or end else ""
         groups[key]["rows"].append((m["mission_date"], time_range))
     for key in groups:
         groups[key]["rows"].sort(key=lambda r: r[0])

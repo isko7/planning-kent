@@ -99,13 +99,13 @@
     }
     listEl.appendChild(template.content.cloneNode(true));
     const row = listEl.lastElementChild;
-    if (address) row.querySelector(".shuttle-stop__address").value = address;
+    if (address) row.querySelector(".shuttle-stop__address").value = KentPlaces.arrange(address);
     if (pax) row.querySelector(".shuttle-stop__pax").value = pax;
     KentAddress.attach(row.querySelector(".shuttle-stop__address"), {
       places: true,
       provider: () => document.getElementById("tour-page").dataset.addressProvider,
       onPick: (item) => {
-        row.querySelector(".shuttle-stop__address").value = item.label;
+        KentAddress.fill(row.querySelector(".shuttle-stop__address"), item);
         save();
       },
     });
@@ -124,10 +124,15 @@
     const body = new FormData();
     stops.forEach((stop) => {
       body.append("address", stop.address);
+      body.append("full", KentPlaces.fullAddress(stop.address));
       body.append("pax", stop.pax);
     });
     body.append("destination", destination.value.trim());
-    if (relayField.value.trim()) body.append("relay", relayField.value.trim());
+    body.append("destination_full", KentPlaces.fullAddress(destination.value));
+    if (relayField.value.trim()) {
+      body.append("relay", relayField.value.trim());
+      body.append("relay_full", KentPlaces.fullAddress(relayField.value));
+    }
     body.append("seats", seatsField.value || "8");
     if (countField.value) body.append("shuttles", countField.value);
     if (minField.value) body.append("min_shuttles", minField.value);
@@ -339,7 +344,7 @@
 
   async function tomtomRoute(addresses) {
     const body = new FormData();
-    addresses.forEach((a) => body.append("address", a));
+    appendAddresses(body, addresses);
     const resp = await fetch(document.getElementById("tour-page").dataset.routeUrl,
                              { method: "POST", body });
     const data = await resp.json().catch(() => ({}));
@@ -805,9 +810,13 @@
     saveTimer = setTimeout(() => {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
-          stops: rows().map((row) => ({ address: addressOf(row), pax: paxOf(row) })),
+          stops: rows().map((row) => ({
+            address: addressOf(row), pax: paxOf(row), known: KentPlaces.remembered(addressOf(row)),
+          })),
           destination: destination.value,
+          destinationKnown: KentPlaces.remembered(destination.value),
           relay: relayField.value,
+          relayKnown: KentPlaces.remembered(relayField.value),
           arrival: arrival.value,
           count: countField.value,
           min: minField.value,
@@ -824,10 +833,15 @@
     } catch (e) { saved = null; }
     const stops = saved && Array.isArray(saved.stops) ? saved.stops.slice(0, MAX_STOPS) : [];
     (stops.length ? stops : [{ address: "", pax: 1 }, { address: "", pax: 1 }])
-      .forEach((stop) => addRow(stop.address, stop.pax));
+      .forEach((stop) => {
+        KentPlaces.remember(stop.address, stop.known);
+        addRow(stop.address, stop.pax);
+      });
     if (saved) {
-      destination.value = saved.destination || "";
-      relayField.value = saved.relay || "";
+      KentPlaces.remember(saved.destination, saved.destinationKnown);
+      KentPlaces.remember(saved.relay, saved.relayKnown);
+      destination.value = KentPlaces.arrange(saved.destination);
+      relayField.value = KentPlaces.arrange(saved.relay);
       arrival.value = saved.arrival || "";
       countField.value = saved.count || "";
       minField.value = saved.min || "";
@@ -864,8 +878,9 @@
     KentAddress.attach(field, {
       places: true,
       provider: () => document.getElementById("tour-page").dataset.addressProvider,
-      onPick: (item) => { field.value = item.label; save(); },
+      onPick: (item) => { KentAddress.fill(field, item); save(); },
     });
+    field.addEventListener("change", () => { KentPlaces.arrangeField(field); save(); });
   });
 
   document.getElementById("shuttle-add").addEventListener("click", () => {
@@ -944,6 +959,13 @@
   // les navettes affichées sont refaites avec lui.
   document.querySelectorAll("[data-route-provider]").forEach((select) => {
     select.addEventListener("change", () => { if (plan) refresh(true); });
+  });
+
+  // Adresse tapée « adresse, ville » : remise dans l'ordre en quittant le champ.
+  listEl.addEventListener("change", (e) => {
+    if (!e.target.matches(".shuttle-stop__address")) return;
+    KentPlaces.arrangeField(e.target);
+    save();
   });
 
   // Entrée dans une adresse : passer à la ligne suivante, ou en créer une.
