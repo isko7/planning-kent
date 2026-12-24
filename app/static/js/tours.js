@@ -106,7 +106,7 @@ function initRouteProvider() {
 // adresses prédéfinies (routing.geocode_address).
 async function requestTomTom(stops) {
   const body = new FormData();
-  stops.forEach((address) => body.append("address", address));
+  appendAddresses(body, stops);
   const resp = await fetch(page.dataset.routeUrl, { method: "POST", body });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data.ok) {
@@ -223,7 +223,7 @@ function addRow(value) {
   }
   listEl.appendChild(stopTemplate.content.cloneNode(true));
   const row = listEl.lastElementChild;
-  if (value) row.querySelector(".tour-stop__address").value = value;
+  if (value) row.querySelector(".tour-stop__address").value = KentPlaces.arrange(value);
   attachSuggestions(row);
   renumber();
   return row;
@@ -479,12 +479,14 @@ function drawStraightRoute(points) {
 // (NOT_FOUND). On lui substitue l'adresse de l'entreprise, comme le fait le
 // serveur (app/routing.py:normalize_place). Le nom d'une adresse prédéfinie
 // (écran Adresses) est dans le même cas : Google reçoit ses coordonnées GPS,
-// ou à défaut son adresse (places.js).
+// ou à défaut son adresse (places.js). Une adresse ordinaire repasse dans
+// l'ordre postal, « adresse, ville » — le texte complet de la suggestion si
+// elle vient de là.
 const DEPOT_FOLD = "depot kent";
 
 function depotOr(address) {
   const folded = address.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-  return folded === DEPOT_FOLD ? (page.dataset.depotAddress || address) : address;
+  return folded === DEPOT_FOLD ? (page.dataset.depotAddress || address) : KentPlaces.natural(address);
 }
 
 // Un arrêt pour l'API Directions : un point { lat, lng }, que Google prend
@@ -522,12 +524,21 @@ function requestDirections(stops, optimize) {
   });
 }
 
+// Les adresses d'une demande au serveur : leur libellé, et leur texte
+// complet quand une suggestion l'a donné (code postal compris).
+function appendAddresses(body, stops) {
+  stops.forEach((address) => {
+    body.append("address", address);
+    body.append("full", KentPlaces.fullAddress(address));
+  });
+}
+
 // `optimize` faux : le serveur garde l'ordre envoyé et ne renvoie que les
 // coordonnées et les distances (rafraîchissement de la carte).
 async function requestServer(stops, optimize) {
   const body = new FormData();
   body.append("optimize", optimize ? "1" : "0");
-  stops.forEach((address) => body.append("address", address));
+  appendAddresses(body, stops);
   const resp = await fetch(page.dataset.optimizeUrl, { method: "POST", body });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data.ok) {
@@ -727,6 +738,7 @@ function fillOmForm() {
   form.textContent = "";
   filledRows().forEach((row) => {
     form.appendChild(hiddenField("tour_address[]", addressOf(row)));
+    form.appendChild(hiddenField("tour_city[]", KentPlaces.split(addressOf(row)).city));
     form.appendChild(hiddenField("tour_time[]", timeOf(row)));
   });
 }
@@ -802,15 +814,15 @@ function startDrag(grip, event) {
 // ----------------------------------------------- autocomplétion d'adresse
 // Même recherche que la fiche client (address_autocomplete.js) : Google
 // Places ou Base Adresse Nationale, selon le réglage global, précédées des
-// adresses prédéfinies (écran Adresses), qui s'écrivent par leur nom. Ici
-// seul le libellé complet sert — une ligne, une adresse.
+// adresses prédéfinies (écran Adresses). Une ligne, une adresse, écrite
+// « Ville, adresse » (places.js).
 function attachSuggestions(row) {
   const input = row.querySelector(".tour-stop__address");
   KentAddress.attach(input, {
     places: true,
     provider: () => page.dataset.addressProvider,
     onPick: (item) => {
-      input.value = item.label;
+      KentAddress.fill(input, item);
       onAddressChanged();
     },
   });
@@ -826,6 +838,8 @@ function save() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         addresses: rows().map(addressOf),
+        // Ville, adresse et texte complet de celles qui viennent d'une suggestion.
+        known: rows().map((row) => KentPlaces.remembered(addressOf(row))),
         times: rows().map(timeOf),
         // Quelles heures viennent du calcul : sans cela, au rechargement,
         // la première heure venue passerait pour celle qu'on a saisie.
@@ -845,7 +859,9 @@ function restore() {
   const fromCalc = (saved && Array.isArray(saved.computed) ? saved.computed : []).slice(0, MAX_STOPS);
   // Trois lignes vides pour commencer : de quoi voir tout de suite de quoi
   // il retourne (départ + deux arrêts).
+  const known = saved && Array.isArray(saved.known) ? saved.known : [];
   (kept.length ? kept : ["", "", ""]).forEach((address, index) => {
+    KentPlaces.remember(address, known[index]);
     const row = addRow(address);
     if (row && times[index]) {
       const field = row.querySelector(".tour-stop__time");
@@ -924,6 +940,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   listEl.addEventListener("input", (e) => {
     if (e.target.matches(".tour-stop__address")) onAddressChanged();
+  });
+  // Adresse tapée « adresse, ville » : remise dans l'ordre en quittant le champ.
+  listEl.addEventListener("change", (e) => {
+    if (!e.target.matches(".tour-stop__address")) return;
+    KentPlaces.arrangeField(e.target);
+    save();
   });
 
   // Entrée dans un champ d'adresse : passer à la ligne suivante (et la créer

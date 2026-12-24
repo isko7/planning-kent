@@ -18,15 +18,14 @@ window.KentMapsLinks = (function () {
   // Même règle que routing.maps_place() : une adresse prédéfinie (écran
   // Adresses) cède ses coordonnées GPS ou à défaut son adresse (places.js) ;
   // « Dépôt KENT » n'est pas une adresse, il cède celle de l'entreprise ; et
-  // « VILLE, adresse » (l'ordre d'affichage de l'OM) repasse dans l'ordre
-  // naturel « adresse, VILLE ».
+  // « Ville, adresse » (l'ordre de l'application) repasse dans l'ordre
+  // postal « adresse, ville » (places.js:natural).
   function normalizePlace(text, depotAddress) {
     const place = (text || "").trim();
     const known = window.KentPlaces && KentPlaces.forUrl(place);
     if (known) return known;
     if (fold(place) === DEPOT_FOLD) return depotAddress || place;
-    const cut = place.indexOf(", ");
-    return cut > 0 ? `${place.slice(cut + 2)}, ${place.slice(0, cut)}` : place;
+    return window.KentPlaces ? KentPlaces.natural(place) : place;
   }
 
   // « départ → arrivée » -> [départ, arrivée]. Comme leg_places() côté

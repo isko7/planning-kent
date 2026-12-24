@@ -27,7 +27,7 @@ from werkzeug.utils import secure_filename
 
 from app import repo
 from app.config import COMPANY, GOOGLE_MAPS_API_KEY, TOMTOM_API_KEY
-from app.places import places_for_page
+from app.places import place_label, places_for_page
 from app.routes.settings import get_address_search_provider
 from app.utils import parse_iso_date
 
@@ -93,7 +93,8 @@ def list_quotes_view():
             rows = json.loads(q["data"] or "{}").get("rows") or []
         except (ValueError, AttributeError):
             rows = []
-        labels = [r.get("label") for r in rows if isinstance(r, dict) and r.get("label") and not r.get("pass")]
+        labels = [place_label(str(r["label"])) for r in rows
+                  if isinstance(r, dict) and r.get("label") and not r.get("pass")]
         q["route_label"] = " → ".join(labels[:1] + labels[-1:]) if labels else ""
         q["stop_count"] = len(labels)
         q["price_ttc"] = round(q["price"] * VAT_FACTOR, 2) if q.get("price") is not None else None

@@ -219,6 +219,35 @@
     </div>
   </details>
 
+  <div class="card">
+    <h2>Arrêts (Billet Collectif)</h2>
+    {% if mission.stops %}
+    <table class="data-table">
+      <thead><tr><th></th><th>Date</th><th>Heure</th><th>Adresse</th><th>Voyageurs</th></tr></thead>
+      <tbody>
+        {% for s in mission.stops %}
+        <tr>
+          <td>{{ 'Prise en charge' if s.stop_type == 'prise_en_charge' else 'Dépose' }}</td>
+          <td>{{ s.stop_date | fmt_date_short }}</td>
+          <td>{{ s.stop_time | fmt_time }}</td>
+          <td>{{ s | stop_place }}
+            {%- if s.latitude is number and s.longitude is number %}
+            {# Point GPS posé sur la carte dans le formulaire : c'est lui que
+               reçoivent les itinéraires. #}
+            <a href="https://www.google.com/maps/search/?api=1&query={{ s.latitude }},{{ s.longitude }}"
+               target="_blank" rel="noopener" class="stop-point-link"
+               title="Point GPS de l'arrêt — ouvrir dans Google Maps" aria-label="Point GPS de l'arrêt">📍</a>
+            {%- endif %}</td>
+          <td>{{ s.passenger_count }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty-state">Aucun arrêt renseigné.{% if is_admin %} <a href="{{ url_for('missions.edit_mission', mission_id=mission.id) }}">Ajouter des arrêts</a>{% endif %}</div>
+    {% endif %}
+  </div>
+
   {# Les attributs de la carte alimentent l'estimation de durée de chaque
      trajet (mission_itinerary.js). Administrateurs seulement : le point
      d'entrée d'estimation leur est déjà réservé, et la clé Maps n'a pas à
@@ -298,35 +327,6 @@
     {% endif %}
     {% else %}
     <div class="empty-state">Aucun trajet renseigné.{% if is_admin %} <a href="{{ url_for('missions.edit_mission', mission_id=mission.id) }}">Ajouter des trajets</a>{% endif %}</div>
-    {% endif %}
-  </div>
-
-  <div class="card">
-    <h2>Arrêts (Billet Collectif)</h2>
-    {% if mission.stops %}
-    <table class="data-table">
-      <thead><tr><th></th><th>Date</th><th>Heure</th><th>Adresse</th><th>Voyageurs</th></tr></thead>
-      <tbody>
-        {% for s in mission.stops %}
-        <tr>
-          <td>{{ 'Prise en charge' if s.stop_type == 'prise_en_charge' else 'Dépose' }}</td>
-          <td>{{ s.stop_date | fmt_date_short }}</td>
-          <td>{{ s.stop_time | fmt_time }}</td>
-          <td>{{ s.address }}{{ ', ' ~ s.city if s.city }}
-            {%- if s.latitude is number and s.longitude is number %}
-            {# Point GPS posé sur la carte dans le formulaire : c'est lui que
-               reçoivent les itinéraires. #}
-            <a href="https://www.google.com/maps/search/?api=1&query={{ s.latitude }},{{ s.longitude }}"
-               target="_blank" rel="noopener" class="stop-point-link"
-               title="Point GPS de l'arrêt — ouvrir dans Google Maps" aria-label="Point GPS de l'arrêt">📍</a>
-            {%- endif %}</td>
-          <td>{{ s.passenger_count }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% else %}
-    <div class="empty-state">Aucun arrêt renseigné.{% if is_admin %} <a href="{{ url_for('missions.edit_mission', mission_id=mission.id) }}">Ajouter des arrêts</a>{% endif %}</div>
     {% endif %}
   </div>
 

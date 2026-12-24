@@ -203,7 +203,7 @@ window.KentPointPicker = (function () {
 // Formulaire OM : bouton 📍 de chaque arrêt. Le point part avec l'arrêt
 // (champ caché stop_point[], « lat,lng ») ; dès lors le libellé de l'arrêt
 // n'est plus cherché — ni dans les suggestions de la ligne (mission_form.js),
-// ni pour les itinéraires (app/places.py:stop_points).
+// ni pour les itinéraires (app/places.py:MissionPlaces).
 (function () {
   const body = document.getElementById("stops-body");
   if (!body || !window.KentPointPicker) return;
@@ -211,21 +211,14 @@ window.KentPointPicker = (function () {
   const field = (tr, name) => tr.querySelector(`[name="${name}"]`);
   const pointOf = (tr) => KentPlaces.parsePoint(field(tr, "stop_point[]").value);
 
-  // Libellé de l'arrêt dans les trajets : « Ville, Adresse », ou l'un des
-  // deux — la règle de generateLegsFromStops et de utils.stop_place_label.
-  function stopLabel(city, address) {
-    const c = (city || "").trim(), a = (address || "").trim();
-    return c && a ? `${c}, ${a}` : (c || a);
-  }
-
-  // Les arrêts posés sur la carte, lus dans les lignes au moment où on en a
-  // besoin : liens Google Maps, estimations, récap des kilomètres.
-  KentPlaces.setStopPoints(() => Array.from(body.rows).map((tr) => {
+  // Les arrêts — ville, adresse, point posé sur la carte —, lus dans les
+  // lignes au moment où on en a besoin : liens Google Maps, estimations,
+  // récap des kilomètres.
+  KentPlaces.setStops(() => Array.from(body.rows).map((tr) => {
     const point = pointOf(tr);
-    if (!point) return null;
-    const address = field(tr, "stop_address[]").value.trim();
-    return { label: stopLabel(field(tr, "stop_city[]").value, address), address, lat: point.lat, lng: point.lng };
-  }).filter(Boolean));
+    return { city: field(tr, "stop_city[]").value, address: field(tr, "stop_address[]").value,
+             lat: point ? point.lat : null, lng: point ? point.lng : null };
+  }).filter((stop) => stop.city.trim() || stop.address.trim()));
 
   // Bouton 📍 d'une ligne : marqué quand l'arrêt a son point.
   function renderButton(tr) {

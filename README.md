@@ -120,6 +120,22 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   telle mission est cochée (en nommant lesquelles).
   Chaque agence part indépendamment — l'échec de l'une n'empêche pas les
   autres, et seules les missions réellement envoyées sont marquées.
+- **Adresses : « Ville, adresse » partout** — arrêts, trajets, PDF, emails,
+  récap de facturation, Plan de Ramassage, navettes, devis, suggestions. Un
+  lieu tapé ou enregistré dans l'autre ordre (« 1 rue de l'Exemple,
+  Exempleville ») est remis dans celui-là : en quittant le champ, et à
+  l'ouverture d'un OM plus ancien. La **ville n'est pas devinée d'après les
+  virgules** quand elle est connue : la colonne Ville d'un arrêt, la commune
+  donnée par la suggestion choisie, la fenêtre du point GPS. Elle est gardée
+  avec le trajet (`mission_legs.from_city` / `to_city`), si bien que
+  « Exempleville, 12, rue de l'Exemple, bât. C » se coupe toujours au bon
+  endroit. À défaut seulement, le texte est lu (`utils.split_line`) : code
+  postal d'abord, puis le bout qui peut être une commune — ni numéro, ni mot
+  de voie ou de lieu ; s'il n'y en a pas, l'adresse reste entière. Google
+  Maps, TomTom, Waze et la BAN reçoivent, eux, l'ordre postal
+  (« adresse, ville »), avec le code postal de la suggestion choisie dans le
+  Plan de Ramassage et les devis. Restent en lignes séparées l'en-tête de
+  l'entreprise et le bloc client du BC.
 - **Adresses prédéfinies** (menu *Adresses*, administrateurs) : des lieux
   nommés — une gare, un terminal d'aéroport, un lycée — avec leur adresse,
   cherchée comme ailleurs (Google Maps ou Base Adresse Nationale), et leurs
@@ -128,7 +144,7 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   collées depuis Google Maps. Un nom d'adresse s'utilise **comme « Dépôt
   KENT »** : dans les arrêts d'un ordre de mission et dans les champs du Plan
   de Ramassage (itinéraire, navettes, destination), les adresses prédéfinies
-  passent **en tête des suggestions** et s'écrivent par leur nom. Dans un
+  passent **en tête des suggestions** et s'écrivent « Ville, Lieu ». Dans un
   arrêt d'ordre de mission, le nom se répartit entre Ville et Adresse : un
   nom **« Ville - Lieu »** se coupe à son « - » (« Exempleville - Gare »
   donne Exempleville en Ville, Gare en Adresse) ; un autre nom va en
@@ -175,7 +191,10 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
 - **Ordres de mission** : un formulaire unique avec les **arrêts du Billet
   Collectif** (prises en charge / déposes, adresses, horaires, voyageurs) et
   les **trajets de l'Ordre de Mission** (début / fin / véhicule / trajet),
-  avec un bouton « Générer les trajets depuis les arrêts ». Quand le
+  avec un bouton « Générer les trajets depuis les arrêts », et un second,
+  « Générer les trajets sans les heures », qui écrit les mêmes lignes en
+  laissant début et fin vides. La fiche montre les arrêts avant les
+  trajets. Quand le
   **premier arrêt est un aéroport** (son libellé, ou l'adresse de l'adresse
   prédéfinie qu'il cite, contient « aéroport », « airport », « aérogare »,
   « CDG » ou « Orly »), une ligne de **pause « Pause + Attente Clients »**
@@ -418,9 +437,8 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   passage. Le dernier arrêt est proposé en dépose et les autres en prise en
   charge — la forme d'un ramassage, qui fait porter à la dépose la somme des
   voyageurs ; le dépôt, lui, est mis de côté : sur un OM ce sont les trajets
-  qui en partent et y reviennent. L'adresse d'une ligne, saisie d'un bloc,
-  est répartie entre les colonnes Adresse et Ville (`utils.split_address_city`,
-  qui reconnaît les formats de la BAN comme ceux de Google). Rien n'est
+  qui en partent et y reviennent. L'adresse d'une ligne est répartie entre
+  les colonnes Ville et Adresse (voir **Adresses** plus haut). Rien n'est
   enregistré tant que le formulaire n'est pas validé : il y manque encore le
   chauffeur et la date.
   **Heures de passage** : on en saisit une seule — départ, arrivée, ou
@@ -600,7 +618,8 @@ missions       un ordre de mission (chauffeur, date, motif, client, statut,
                ville, aéroports)
 mission_legs   lignes du tableau « Mission » de l'OM (+ from_latitude /
                from_longitude, to_latitude / to_longitude : points GPS du
-               départ et de l'arrivée posés sur la carte)
+               départ et de l'arrivée posés sur la carte ; from_city /
+               to_city : leurs villes, pour ne pas les lire dans le libellé)
 mission_stops  lignes du tableau du BC (+ latitude / longitude : point GPS
                posé sur la carte, qui remplace le libellé pour les itinéraires)
 attachments    fichiers joints (contenu binaire + position d'insertion)
@@ -892,8 +911,8 @@ app/
   routing.py           géocodage (BAN / TomTom), estimation de durée,
                        liens Google Maps / Waze d'un itinéraire,
                        ordre de passage le plus court (Plan de Ramassage)
-  places.py            adresses prédéfinies : nom de lieu -> coordonnées
-                       GPS ou adresse (pour routing.py et le navigateur)
+  places.py            lieux : adresses prédéfinies (nom -> coordonnées GPS
+                       ou adresse) et ordre « Ville, adresse » d'un libellé
   flights.py           vols : recherche (AeroDataBox, puis AirLabs), lien de suivi Paris Aéroport
   flight_tracking.py   vols : page « Suivi de vol » (un vol, tableau d'un aéroport)
   aerodatabox.py       vols : première source, AeroDataBox

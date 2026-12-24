@@ -807,7 +807,10 @@ def get_mission(mission_id):
             (mission_id,),
         ).fetchall()
         mission["attachments"] = rows_to_dicts(attachments)
-        return mission
+    # Trajets en « Ville, adresse → Ville, adresse », y compris ceux
+    # enregistrés autrement.
+    from app.places import arrange_legs  # import local : app.places importe repo
+    return arrange_legs(mission)
 
 
 def list_attachment_contents(mission_id):
@@ -901,23 +904,25 @@ def _copy_base_fields(src):
     }
 
 
-_LEG_POINT_FIELDS = ("from_latitude", "from_longitude", "to_latitude", "to_longitude")
+_LEG_PLACE_FIELDS = ("from_latitude", "from_longitude", "to_latitude", "to_longitude",
+                     "from_city", "to_city")
 
 
 def _copy_leg(l):
     return {"start_time": l["start_time"], "end_time": l["end_time"], "vehicle_id": l["vehicle_id"],
             "label": l["label"], "is_checkpoint": l["is_checkpoint"], "is_relay": l.get("is_relay"),
             "relay_driver_id": l.get("relay_driver_id"), "distance_m": l.get("distance_m"),
-            **{field: l.get(field) for field in _LEG_POINT_FIELDS}}
+            **{field: l.get(field) for field in _LEG_PLACE_FIELDS}}
 
 
 def _reverse_leg(l):
-    """Trajet du retour : libellé retourné, et les points GPS du départ et
-    de l'arrivée échangés avec lui."""
+    """Trajet du retour : libellé retourné, et les points GPS et villes du
+    départ et de l'arrivée échangés avec lui."""
     return _copy_leg(l) | {
         "label": _reverse_leg_label(l["label"]),
         "from_latitude": l.get("to_latitude"), "from_longitude": l.get("to_longitude"),
         "to_latitude": l.get("from_latitude"), "to_longitude": l.get("from_longitude"),
+        "from_city": l.get("to_city"), "to_city": l.get("from_city"),
     }
 
 
@@ -1131,12 +1136,12 @@ def _replace_legs(db, mission_id, legs):
         db.execute(
             """INSERT INTO mission_legs (mission_id, position, start_time, end_time, vehicle_id,
                label, is_checkpoint, is_relay, relay_driver_id, distance_m,
-               from_latitude, from_longitude, to_latitude, to_longitude)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               from_latitude, from_longitude, to_latitude, to_longitude, from_city, to_city)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (mission_id, i, leg["start_time"], leg["end_time"], leg.get("vehicle_id") or None,
              leg["label"], 1 if leg.get("is_checkpoint") else 0,
              1 if leg.get("is_relay") else 0, leg.get("relay_driver_id") or None,
-             leg.get("distance_m"), *(leg.get(field) for field in _LEG_POINT_FIELDS)),
+             leg.get("distance_m"), *(leg.get(field) for field in _LEG_PLACE_FIELDS)),
         )
 
 

@@ -465,6 +465,8 @@ table.edit-rows td { position: relative; }
 .addr-suggestion--saved { display: flex; flex-direction: column; gap: 1px; }
 .addr-suggestion--saved strong::before { content: "📍 "; }
 .addr-suggestion__detail { font-size: 11.5px; color: var(--muted); }
+/* Code postal : départage deux communes du même nom. */
+.addr-suggestion__postcode { margin-left: 4px; font-size: 11.5px; color: var(--muted); }
 .addr-suggestion--saved + .addr-suggestion:not(.addr-suggestion--saved) { border-top: 1px solid var(--line); }
 
 /* Fiche d'une adresse prédéfinie : coordonnées GPS et lien de vérification

@@ -321,6 +321,8 @@
       <h2>Trajets — Ordre de Mission</h2>
       <div class="btn-row" style="margin:0 0 14px; align-items:flex-end;">
         <button type="button" id="generate-legs-btn" class="btn btn--secondary btn--sm">⚡ Générer les trajets depuis les arrêts</button>
+        <button type="button" id="generate-legs-no-times-btn" class="btn btn--secondary btn--sm"
+                title="Les mêmes trajets, heures de début et de fin laissées vides">⚡ Générer les trajets sans les heures</button>
         <div class="field" style="margin:0;">
           <label style="font-size:11px;">Véhicule par défaut</label>
           <select id="default-vehicle-select">
@@ -386,6 +388,8 @@
                      value="{{ (l.from_latitude ~ ',' ~ l.from_longitude) if (l.from_latitude is number and l.from_longitude is number) else '' }}">
               <input type="hidden" name="leg_to_point[]"
                      value="{{ (l.to_latitude ~ ',' ~ l.to_longitude) if (l.to_latitude is number and l.to_longitude is number) else '' }}">
+              <input type="hidden" name="leg_from_city[]" value="{{ l.from_city or '' }}">
+              <input type="hidden" name="leg_to_city[]" value="{{ l.to_city or '' }}">
               <input type="hidden" name="leg_distance_m[]" value="{{ l.distance_m if l.distance_m is not none else '' }}">
               <div class="leg-estimate">
                 <button type="button" class="btn btn--ghost btn--sm leg-point-btn" data-side="from">📍 Départ</button>
@@ -515,6 +519,8 @@
         <div class="leg-label"><input type="text" name="leg_label[]" autocomplete="off"></div>
         <input type="hidden" name="leg_from_point[]" value="">
         <input type="hidden" name="leg_to_point[]" value="">
+        <input type="hidden" name="leg_from_city[]" value="">
+        <input type="hidden" name="leg_to_city[]" value="">
         <input type="hidden" name="leg_distance_m[]" value="">
         <div class="leg-estimate">
           <button type="button" class="btn btn--ghost btn--sm leg-point-btn" data-side="from">📍 Départ</button>

@@ -22,7 +22,7 @@
       <label>Adresse *</label>
       <div class="addr-field">
         <input type="text" name="address" id="address-address" autocomplete="off" maxlength="255" required
-               value="{{ place.address or '' }}" placeholder="1 place de la Gare, 00000 Exempleville">
+               value="{{ (place.address | place_line if place.coordinates else place.address) or '' }}" placeholder="Exempleville, 1 place de la Gare">
       </div>
       <div class="hint">Choisissez dans les suggestions : les coordonnées GPS suivent.</div>
     </div>
@@ -56,7 +56,8 @@
   <script src="https://maps.googleapis.com/maps/api/js?key={{ google_maps_api_key }}&libraries=places&language=fr&region=FR"></script>
   {% endif %}
   <script src="{{ url_for('static', filename='js/address_autocomplete.js') }}"></script>
-  {# Pour la lecture des coordonnées seulement : pas de liste d'adresses ici. #}
-  <script src="{{ url_for('static', filename='js/places.js') }}"></script>
+  {# Lecture des coordonnées et ordre « Ville, adresse » ; pas de liste
+     d'adresses à proposer ici. #}
+  {% include "_places.html" %}
   <script src="{{ url_for('static', filename='js/address_form.js') }}"></script>
 {% endblock %}

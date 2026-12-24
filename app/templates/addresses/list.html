@@ -19,7 +19,7 @@
         {% for p in places %}
         <tr>
           <td><a href="{{ url_for('addresses.edit_address', address_id=p.id) }}"><strong>{{ p.name }}</strong></a></td>
-          <td>{{ p.address }}</td>
+          <td>{{ p.address | place_line }}</td>
           <td>
             {% if p.coordinates %}
             <a href="https://www.google.com/maps/search/?api=1&query={{ p.coordinates | replace(' ', '') | urlencode }}"

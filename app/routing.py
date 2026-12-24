@@ -25,8 +25,9 @@ from datetime import datetime
 from math import asin, cos, radians, sin, sqrt
 
 from app.config import COMPANY, TOMTOM_API_KEY
-from app.places import find_place, format_coordinates, place_point
-from app.utils import _fold, is_depot
+from app.places import find_place, format_coordinates, place_key, place_point, saved_cities
+from app.utils import (_fold, bare_city, is_depot, looks_like_city, natural_address,
+                       split_line)
 
 BAN_URL = "https://api-adresse.data.gouv.fr/search/"
 TOMTOM_ROUTE_URL = "https://api.tomtom.com/routing/1/calculateRoute/{coords}/json"
@@ -53,27 +54,29 @@ def _get_json(url, timeout=TIMEOUT_SECONDS):
         raise RoutingError(str(e)) from e
 
 
-def normalize_place(text):
-    """Prépare un libellé de trajet pour la BAN.
+def normalize_place(text, known=None):
+    """Prépare un libellé de trajet pour un service de cartes.
 
     - le nom d'une adresse prédéfinie (écran Adresses, voir app/places.py)
       n'est pas une adresse : on lui substitue celle qui a été enregistrée ;
     - « Dépôt KENT » non plus : il cède celle de l'entreprise (COMPANY) —
       sauf si une adresse prédéfinie porte ce nom, qui passe alors devant ;
-    - les libellés sont au format « VILLE, adresse » (choix d'affichage de
-      l'OM) alors que la BAN attend l'ordre naturel « adresse, ville » ;
-      sans ce ré-ordonnancement elle se trompe de commune.
+    - les libellés s'écrivent « Ville, adresse » (l'ordre de l'application)
+      alors que ces services attendent l'ordre postal « adresse, ville » ;
+      sans ce ré-ordonnancement la BAN se trompe de commune. La ville est
+      celle que la mission connaît (`known`, une places.MissionPlaces), lue
+      dans le texte à défaut (places.split_place).
     """
     place = (text or "").strip()
-    known = find_place(place)
-    if known:
-        return known["address"]
+    saved = find_place(place)
+    if saved:
+        return natural_address(saved["address"])
     if is_depot(place):
         return f"{COMPANY['address']}, {COMPANY['postal_code']} {COMPANY['city']}"
-    if ", " in place:
-        city, address = place.split(", ", 1)
-        return f"{address}, {city}"
-    return place
+    if known and place_key(place) in known.parts:
+        city, address = known.parts[place_key(place)]
+        return f"{address}, {city}" if city and address else city or address
+    return natural_address(place, known.cities if known else saved_cities())
 
 
 def _geocode_tomtom(query):
@@ -125,17 +128,17 @@ def _tomtom_place(query):
         return None
 
 
-def geocode(query, points=None):
-    """Libellé de trajet d'un OM (« VILLE, adresse ») -> (lat, lon). Lève
+def geocode(query, known=None):
+    """Libellé de trajet d'un OM (« Ville, adresse ») -> (lat, lon). Lève
     RoutingError si ni la BAN ni TomTom ne reconnaissent le lieu.
 
     Un lieu dont on connaît le point GPS n'est pas cherché : arrêt posé sur
-    la carte (`points`, voir places.stop_points), adresse prédéfinie qui a
+    la carte (`known`, voir places.MissionPlaces), adresse prédéfinie qui a
     ses coordonnées. C'est ce point qui sert, tel qu'il a été posé."""
-    point = place_point(query, points)
+    point = place_point(query, known)
     if point:
         return point
-    place = normalize_place(query)
+    place = normalize_place(query, known)
     if not place:
         raise RoutingError("adresse vide")
     found = _ban_search(place, limit=1)
@@ -168,26 +171,27 @@ def _name_key(text):
     return " ".join(k for k in keys if k and k not in MINOR_WORDS)
 
 
-def _requested_city(address):
-    """Commune visée par une adresse saisie : ce qui suit la dernière virgule
-    (« 3 rue de l'Exemple, Exempleville »), ou ce qui suit le code postal
-    (« 1 place de l'Exemple 00000 Exempleville »). Vide si l'adresse n'en nomme
+def _requested_cities(address):
+    """Communes que peut viser une adresse saisie, dans un ordre ou dans
+    l'autre (« Exempleville, 3 rue de l'Exemple », « 1 place de l'Exemple
+    00000 Exempleville ») : celle que lit utils.split_line, puis l'autre bout
+    du texte s'il peut en être une aussi. Liste vide si l'adresse n'en nomme
     aucune — il n'y a alors rien à vérifier."""
-    if "," in address:
-        return address.rsplit(",", 1)[1].strip()
-    match = re.search(r"\b\d{5}\b\s*(.+)$", address)
-    return match.group(1).strip() if match else ""
+    city = split_line(address, saved_cities())[0]
+    if not city:
+        return []
+    parts = address.split(",")
+    others = [bare_city(part) for part in (parts[-1], parts[0]) if looks_like_city(part)]
+    return [city] + [other for other in others if _name_key(other) != _name_key(city)]
 
 
 def geocode_address(query):
-    """Adresse en ordre naturel (« 12 rue X, Exempleville ») -> (lat, lon).
-
-    Les adresses de l'écran Plan de Ramassage viennent de l'autocomplétion
-    BAN), donc déjà dans le bon ordre : leur appliquer le ré-ordonnancement
-    de normalize_place() les casserait. Seuls les noms de lieu y sont
-    traduits : une adresse prédéfinie donne ses coordonnées GPS (il n'y a
-    alors rien à chercher) ou à défaut son adresse, « Dépôt KENT » celle de
-    l'entreprise. On retient, dans l'ordre :
+    """Adresse du Plan de Ramassage ou d'un devis -> (lat, lon), écrite
+    « Ville, adresse » ou dans l'ordre postal (celui des suggestions, code
+    postal compris) : normalize_place() la remet dans ce dernier. Une adresse
+    prédéfinie donne ses coordonnées GPS (il n'y a alors rien à chercher) ou
+    à défaut son adresse, « Dépôt KENT » celle de l'entreprise. On retient,
+    dans l'ordre :
 
     1. la commune exactement nommée, si c'est tout ce que l'adresse dit ;
     2. le meilleur résultat situé dans la commune demandée — ou, si
@@ -202,8 +206,7 @@ def geocode_address(query):
     point = place_point(place)
     if point:
         return point
-    if find_place(place) or is_depot(place):
-        place = normalize_place(place)
+    place = normalize_place(place)
     if not place:
         raise RoutingError("adresse vide")
 
@@ -213,19 +216,19 @@ def geocode_address(query):
         if match["kind"] == "municipality" and _name_key(match["city"]) == wanted:
             return match["point"]
 
-    city = _requested_city(place)
-    if city:
+    cities = _requested_cities(place)
+    for city in cities:
         for match in found:
             if _name_key(match["city"]) == _name_key(city):
                 return match["point"]
-    elif found and found[0]["score"] >= BAN_SCORE_MIN:
+    if not cities and found and found[0]["score"] >= BAN_SCORE_MIN:
         return found[0]["point"]
 
     fallback = _tomtom_place(place)
     if fallback:
         return fallback
-    if city:
-        towns = _ban_search(city, type="municipality", limit=1)
+    if cities:
+        towns = _ban_search(cities[0], type="municipality", limit=1)
         if towns:
             return towns[0]["point"]
     if found:
@@ -247,17 +250,17 @@ def _datetime_param(mission_date, time):
 
 
 def estimate_route(origin, destination, mission_date=None, start_time=None, end_time=None,
-                   points=None):
+                   known=None):
     """Renvoie {duration_s, distance_m, traffic_delay_s, departure}.
 
     Trafic calculé pour un départ à `start_time` en priorité, sinon pour
     une arrivée à `end_time` (`departure` vaut alors cette heure d'arrivée).
-    `points` : points GPS déjà connus, par libellé (voir geocode)."""
+    `known` : ce qu'on sait déjà des deux lieux (voir geocode)."""
     if not TOMTOM_API_KEY:
         raise RoutingError(
             "Clé TomTom absente : renseignez TOMTOM_API_KEY pour activer l'estimation."
         )
-    (lat1, lon1), (lat2, lon2) = geocode(origin, points), geocode(destination, points)
+    (lat1, lon1), (lat2, lon2) = geocode(origin, known), geocode(destination, known)
 
     params = {"key": TOMTOM_API_KEY, "travelMode": "car", "traffic": "true"}
     if start_time:
@@ -345,25 +348,25 @@ def _driving_places(legs):
     return places
 
 
-def maps_place(text, points=None):
+def maps_place(text, known=None):
     """Un lieu tel que Google Maps le reçoit dans un lien : son point GPS
-    quand il est connu — arrêt posé sur la carte (`points`), adresse
+    quand il est connu — arrêt posé sur la carte (`known`), adresse
     prédéfinie qui a ses coordonnées : le point exact, plutôt que ce que
     Google comprendra de l'adresse —, sinon le libellé préparé par
-    normalize_place (dépôt et adresses prédéfinies traduits, « VILLE,
-    adresse » remis dans l'ordre). Pendant de maps_links.js:normalizePlace,
-    côté navigateur."""
-    point = place_point(text, points)
-    return format_coordinates(*point) if point else normalize_place(text)
+    normalize_place (dépôt et adresses prédéfinies traduits, « Ville,
+    adresse » remis dans l'ordre postal). Pendant de
+    maps_links.js:normalizePlace, côté navigateur."""
+    point = place_point(text, known)
+    return format_coordinates(*point) if point else normalize_place(text, known)
 
 
-def build_maps_url(places, from_current_position=False, points=None):
+def build_maps_url(places, from_current_position=False, known=None):
     """Lien https://www.google.com/maps/dir/... passant par `places` dans
     l'ordre, les lieux intermédiaires en waypoints. Les noms de lieu y sont
     traduits (maps_place) : un dépôt devient l'adresse réelle de
     l'entreprise, un arrêt posé sur la carte ou une adresse prédéfinie son
-    point GPS (à défaut, l'adresse prédéfinie). `points` : ceux des arrêts
-    de la mission (places.stop_points).
+    point GPS (à défaut, l'adresse prédéfinie). `known` : ce que la mission
+    sait de ses lieux (places.MissionPlaces).
 
     `from_current_position` omet un dépôt de départ, pour que Google Maps
     prenne la position du téléphone comme origine : c'est ce qu'attend un
@@ -376,8 +379,8 @@ def build_maps_url(places, from_current_position=False, points=None):
         return None
 
     origin = (None if (from_current_position and is_depot(places[0]))
-              else maps_place(places[0], points))
-    rest = [maps_place(p, points) for p in places[1:]]
+              else maps_place(places[0], known))
+    rest = [maps_place(p, known) for p in places[1:]]
 
     params = {"api": "1", "travelmode": "driving", "destination": rest[-1]}
     if origin:
@@ -388,26 +391,26 @@ def build_maps_url(places, from_current_position=False, points=None):
     return "https://www.google.com/maps/dir/?" + urllib.parse.urlencode(params, safe="|")
 
 
-def build_leg_maps_url(leg, points=None):
+def build_leg_maps_url(leg, known=None):
     """Lien Google Maps d'une seule ligne de trajet — le bouton « Ouvrir »
     de la colonne Trajet de la fiche. None si le libellé n'est pas
-    « départ → arrivée ». `points` : ceux des arrêts de la mission."""
-    return build_maps_url(leg_places(leg) or (), points=points)
+    « départ → arrivée ». `known` : voir build_maps_url."""
+    return build_maps_url(leg_places(leg) or (), known=known)
 
 
-def build_driver_itinerary_url(legs, points=None):
+def build_driver_itinerary_url(legs, known=None):
     """Itinéraire complet d'une mission pour le chauffeur : joint à l'email
     d'envoi de l'OM, donc ouvert depuis un téléphone — le dépôt de départ
     cède la place à la position courante. None si la mission n'a pas au
     moins 2 lieux de conduite exploitables."""
-    return build_maps_url(_driving_places(legs), from_current_position=True, points=points)
+    return build_maps_url(_driving_places(legs), from_current_position=True, known=known)
 
 
-def build_mission_itinerary_url(legs, points=None):
+def build_mission_itinerary_url(legs, known=None):
     """Itinéraire complet d'une mission tel qu'on le relit sur la fiche
     (bouton sous le tableau des trajets) : le dépôt de départ y figure —
     personne n'est à géolocaliser derrière l'écran."""
-    return build_maps_url(_driving_places(legs), points=points)
+    return build_maps_url(_driving_places(legs), known=known)
 
 
 # Waze ne sait pas enchaîner plusieurs arrêts dans une URL : son lien
@@ -417,14 +420,14 @@ def build_mission_itinerary_url(legs, points=None):
 WAZE_MAX_STOPS = 10
 
 
-def build_driver_waze_urls(legs, points=None):
+def build_driver_waze_urls(legs, known=None):
     """[(libellé du lieu, lien Waze)] pour chaque arrêt de conduite après le
     point de départ — celui-ci est la position du chauffeur, il n'y a pas à
     y naviguer. Liste vide si la mission n'a pas d'arrêt exploitable.
 
     `navigate=yes` lance la navigation directement vers le premier résultat
     de la recherche, sans écran intermédiaire — ou, quand le point GPS du
-    lieu est connu (arrêt posé sur la carte, dans `points` ; adresse
+    lieu est connu (arrêt posé sur la carte, dans `known` ; adresse
     prédéfinie qui a ses coordonnées), vers ce point-là (`ll`) : Waze n'a
     alors rien à chercher."""
     places = _driving_places(legs)
@@ -432,11 +435,11 @@ def build_driver_waze_urls(legs, points=None):
         return []
     liens = []
     for place in places[1:][:WAZE_MAX_STOPS]:
-        point = place_point(place, points)
+        point = place_point(place, known)
         if point:
             params = {"ll": format_coordinates(*point), "navigate": "yes"}
         else:
-            adresse = normalize_place(place)
+            adresse = normalize_place(place, known)
             if not adresse:
                 continue
             params = {"q": adresse, "navigate": "yes"}

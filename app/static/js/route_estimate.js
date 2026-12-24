@@ -58,12 +58,13 @@ window.KentRouteEstimate = (function () {
   // prédéfinie (écran Adresses) cède ses coordonnées GPS — un point que
   // Google prend tel quel — ou à défaut son adresse (places.js) ; « Dépôt
   // KENT » n'est pas une adresse géocodable, on lui substitue celle de
-  // l'entreprise.
+  // l'entreprise ; « Ville, adresse » repasse dans l'ordre postal.
   function normalizeForGoogle(place, depotAddress) {
     const text = (place || "").trim();
     const known = window.KentPlaces && KentPlaces.forApi(text);
     if (known) return known;
-    return foldPlace(text) === DEPOT_FOLD ? (depotAddress || text) : text;
+    if (foldPlace(text) === DEPOT_FOLD) return depotAddress || text;
+    return window.KentPlaces ? KentPlaces.natural(text) : text;
   }
 
   // Date de départ pour le calcul de trafic : celle saisie si elle est dans
@@ -86,12 +87,22 @@ window.KentRouteEstimate = (function () {
     return point ? KentPlaces.formatPoint(point) : "";
   }
 
+  // Le départ et l'arrivée d'une demande au serveur (/missions/estimer-duree) :
+  // leur libellé, leur point GPS s'il est connu, et leur ville séparée de
+  // l'adresse — aucune virgule à interpréter.
+  function appendPlaces(body, from, to) {
+    [["from", from], ["to", to]].forEach(([side, place]) => {
+      const parts = window.KentPlaces ? KentPlaces.split(place) : { city: "", address: "" };
+      body.append(side, place);
+      body.append(`${side}_point`, knownPoint(place));
+      body.append(`${side}_city`, parts.city);
+      body.append(`${side}_address`, parts.address);
+    });
+  }
+
   async function tomtom(req) {
     const body = new FormData();
-    body.append("from", req.from);
-    body.append("to", req.to);
-    body.append("from_point", knownPoint(req.from));
-    body.append("to_point", knownPoint(req.to));
+    appendPlaces(body, req.from, req.to);
     body.append("start_time", req.startTime || "");
     body.append("end_time", req.endTime || "");
     body.append("mission_date", req.missionDate || "");
@@ -191,5 +202,5 @@ window.KentRouteEstimate = (function () {
     return provider === "google" ? google_(req) : tomtom(req);
   }
 
-  return { ARROW, estimate, splitLabel, parseHHMM, formatDuration, addMinutes, knownPoint };
+  return { ARROW, estimate, splitLabel, parseHHMM, formatDuration, addMinutes, knownPoint, appendPlaces };
 })();

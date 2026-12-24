@@ -53,6 +53,18 @@ def planner_view():
     )
 
 
+def _addresses(form):
+    """Les adresses d'une demande : ce qu'on cherche, et ce qu'on affiche.
+
+    `address` (répété) porte le libellé de la ligne, « Ville, adresse » ;
+    `full`, facultatif et apparié, l'adresse complète que la suggestion
+    choisie avait donnée (code postal compris), plus sûre à chercher."""
+    labels = [a.strip() for a in form.getlist("address")]
+    fulls = [f.strip() for f in form.getlist("full")]
+    fulls += [""] * (len(labels) - len(fulls))
+    return labels, [full or label for label, full in zip(labels, fulls)]
+
+
 def _geocode(address):
     """(lat, lon) ou (None, message) — l'erreur est renvoyée plutôt que levée
     pour pouvoir dire *quelle* adresse n'a pas été reconnue."""
@@ -71,7 +83,7 @@ def optimize_tour():
     passage ; `points` suit l'ordre de la demande (le navigateur les garde en
     cache par adresse). Les distances sont à vol d'oiseau : elles servent à
     trancher entre deux ordres, pas à annoncer un kilométrage."""
-    addresses = [a.strip() for a in request.form.getlist("address")]
+    addresses, queries = _addresses(request.form)
     optimize = request.form.get("optimize") != "0"
 
     if len(addresses) < 2:
@@ -82,7 +94,7 @@ def optimize_tour():
         return jsonify({"ok": False, "error": "Une des adresses est vide."}), 400
 
     with ThreadPoolExecutor(max_workers=GEOCODE_WORKERS) as pool:
-        geocoded = list(pool.map(_geocode, addresses))
+        geocoded = list(pool.map(_geocode, queries))
     for index, (point, error) in enumerate(geocoded):
         if error:
             return jsonify({
@@ -110,13 +122,14 @@ def plan_shuttles_view():
     haut : des points de ramassage avec leur nombre de voyageurs, une
     destination commune, et des navettes de N places.
 
-    Appelé en fetch : `address` et `pax` répétés et appariés, `destination`,
+    Appelé en fetch : `address` et `pax` répétés et appariés, `destination`
+    (avec leur adresse complète si elle est connue, voir _addresses),
     `seats`, et facultatifs : `relay` (adresse de relais, voir
     routing.plan_shuttles), `min_shuttles` et `shuttles` (bornes du nombre de
     navettes). Répond en JSON — une navette par groupe, arrêts dans l'ordre de
     passage, distances à vol d'oiseau (le navigateur les refait par la route,
     et c'est lui qui gère ensuite les déplacements faits à la main)."""
-    addresses = [a.strip() for a in request.form.getlist("address")]
+    addresses, queries = _addresses(request.form)
     counts = request.form.getlist("pax")
     destination = (request.form.get("destination") or "").strip()
     relay = (request.form.get("relay") or "").strip()
@@ -144,8 +157,10 @@ def plan_shuttles_view():
 
     # Destination puis relais, après les arrêts : un seul lot de géocodages.
     extra = [destination] + ([relay] if relay else [])
+    queries += [(request.form.get(f"{field}_full") or "").strip() or label
+                for field, label in zip(("destination", "relay"), extra)]
     with ThreadPoolExecutor(max_workers=GEOCODE_WORKERS) as pool:
-        geocoded = list(pool.map(_geocode, addresses + extra))
+        geocoded = list(pool.map(_geocode, queries))
     for index, (point, error) in enumerate(geocoded):
         if error:
             is_stop = index < len(addresses)
@@ -200,14 +215,14 @@ def route_view():
     `address` répété, dans l'ordre de passage. Réponse en JSON : une étape
     par tronçon (km, secondes), le tracé à dessiner, et les points géocodés
     pour poser les repères."""
-    addresses = [a.strip() for a in request.form.getlist("address")]
+    addresses, queries = _addresses(request.form)
     if len(addresses) < 2:
         return jsonify({"ok": False, "error": "Il faut au moins deux adresses."}), 400
     if len(addresses) > MAX_STOPS:
         return jsonify({"ok": False, "error": f"{MAX_STOPS} adresses au maximum."}), 400
 
     with ThreadPoolExecutor(max_workers=GEOCODE_WORKERS) as pool:
-        geocoded = list(pool.map(_geocode, addresses))
+        geocoded = list(pool.map(_geocode, queries))
     for index, (point, error) in enumerate(geocoded):
         if error:
             return jsonify({"ok": False, "failed_index": index,
