@@ -312,6 +312,12 @@ def must_change_password():
     return bool(user and user.get("must_change_password"))
 
 
+def is_file_request():
+    """Fichiers statiques, manifeste, service worker… : ce que le téléphone
+    demande sans que la réponse dépende de qui est connecté."""
+    return request.endpoint in ("static", "healthz") or request.blueprint == "pwa"
+
+
 def is_public_request():
     endpoint = request.endpoint
     if endpoint is None:  # 404 : laissé au gestionnaire d'erreurs de Flask

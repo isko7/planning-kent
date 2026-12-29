@@ -10,6 +10,8 @@ node_modules/
 
 # Vercel
 .vercel/
+# Copie des fichiers statiques faite à la publication (vercel.json)
+public/
 
 # Données locales éventuelles
 data/

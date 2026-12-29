@@ -1,6 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["cdg1"],
+  "buildCommand": "rm -rf public && mkdir public && cp -r app/static public/static",
+  "outputDirectory": "public",
   "functions": {
     "api/index.py": {
       "maxDuration": 60
@@ -11,6 +13,13 @@
       "includeFiles": "fonts/**"
     }
   },
+  "headers": [
+    {
+      "source": "/static/(.*)",
+      "has": [{ "type": "query", "key": "v" }],
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    }
+  ],
   "rewrites": [
     { "source": "/((?!api/).*)", "destination": "/api/index" }
   ]

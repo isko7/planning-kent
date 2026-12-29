@@ -3,15 +3,22 @@ Connexion MySQL + schéma de la base.
 
 On utilise PyMySQL (pilote pur Python : aucune compilation, donc
 déployable tel quel sur Vercel). La connexion est réutilisée entre les
-invocations « chaudes » de la fonction serverless (un `ping(reconnect=True)`
-la ré-ouvre si elle est tombée).
+invocations « chaudes » de la fonction serverless (ré-ouverte si elle est
+tombée, voir `_get_conn`).
+
+Chaque échange avec la base coûte un aller-retour réseau : c'est lui, plus
+que les requêtes, qui fait la durée d'une page. D'où, plus bas, le schéma
+vérifié en une seule requête au démarrage, la lecture sans transaction et la
+connexion qui n'est pas retestée à chaque fois.
 
 `repo.py` est écrit avec des placeholders SQLite (`?`) ; le petit wrapper
 `_Cursor` ci-dessous les traduit en `%s` pour PyMySQL, ce qui garde la
 couche d'accès aux données lisible et portable. Aucune requête de `repo.py`
 ne contient de `?` ou de `%` littéral, la traduction est donc sûre.
 """
+import hashlib
 import threading
+import time
 from contextlib import contextmanager
 
 import pymysql
@@ -476,7 +483,9 @@ def _connect():
         database=cfg["database"],
         charset="utf8mb4",
         cursorclass=DictCursor,
-        autocommit=False,
+        # Une lecture n'ouvre pas de transaction, donc rien à refermer. La
+        # première écriture d'un bloc get_db() en ouvre une (voir _Cursor).
+        autocommit=True,
         # Timeouts courts : sur Vercel une fonction a ~60 s. Mieux vaut une
         # erreur claire tout de suite qu'un FUNCTION_INVOCATION_FAILED.
         connect_timeout=int(env("MYSQL_CONNECT_TIMEOUT", "8")),
@@ -550,11 +559,28 @@ def _connection():
         yield _get_conn()
 
 
+# Au-delà de ce délai sans s'en servir (secondes), la connexion est testée
+# avant usage : la base a pu la fermer entre-temps. En deçà, on s'en dispense
+# — une page fait plusieurs lectures d'affilée.
+PING_AFTER = 20
+_last_used = 0.0
+
+# Erreurs de PyMySQL quand la connexion est tombée : 0 (déjà refermée de
+# notre côté), 2006 (fermée par la base), 2013 (coupée pendant l'échange).
+CONNECTION_LOST = (0, 2006, 2013)
+
+
 def _get_conn():
-    global _conn
+    global _conn, _last_used
     if _conn is not None:
+        # time.time() et non monotonic() : l'horloge doit compter le temps où
+        # l'instance serverless était en veille. Un écart négatif (horloge
+        # remise à l'heure) fait aussi retester.
+        if 0 <= time.time() - _last_used < PING_AFTER:
+            return _conn
         try:
             _conn.ping(reconnect=True)
+            _last_used = time.time()
             return _conn
         except Exception:
             try:
@@ -563,20 +589,42 @@ def _get_conn():
                 pass
             _conn = None
     _conn = _connect()
+    _last_used = time.time()
     return _conn
 
 
 class _Cursor:
     """Enveloppe le curseur PyMySQL pour accepter la syntaxe de repo.py :
     `db.execute(sql, params)` renvoie un objet avec .fetchone()/.fetchall()/
-    .lastrowid/.rowcount, en traduisant les placeholders `?` en `%s`."""
+    .lastrowid/.rowcount, en traduisant les placeholders `?` en `%s`.
+
+    Tout ce qui n'est pas une lecture ouvre d'abord une transaction : les
+    écritures d'un même bloc get_db() valent toutes, ou aucune."""
 
     def __init__(self, cursor):
         self._c = cursor
+        self._used = False
+        self.in_transaction = False
 
     def execute(self, sql, params=None):
-        self._c.execute(sql.replace("?", "%s"), tuple(params) if params else None)
+        if not self.in_transaction and sql.lstrip()[:6].upper() != "SELECT":
+            self._send(self._c.connection.begin)
+            self.in_transaction = True
+        self._send(self._c.execute, sql.replace("?", "%s"), tuple(params) if params else None)
         return self
+
+    def _send(self, action, *args):
+        """Si la base avait fermé la connexion, on la rouvre et on refait
+        l'échange — le premier du bloc seulement : c'est une lecture ou
+        l'ouverture d'une transaction, le refaire est sans conséquence."""
+        first, self._used = not self._used, True
+        try:
+            return action(*args)
+        except (pymysql.err.OperationalError, pymysql.err.InterfaceError) as e:
+            if not first or e.args[0] not in CONNECTION_LOST:
+                raise
+            self._c.connection.ping(reconnect=True)
+            return action(*args)
 
     def fetchone(self):
         return self._c.fetchone()
@@ -597,16 +645,23 @@ class _Cursor:
 
 @contextmanager
 def get_db():
-    """`with get_db() as db:` puis db.execute(...). Commit auto en sortie,
-    rollback si exception. La connexion reste ouverte (réutilisée à chaud) et
-    n'est prêtée qu'à un thread à la fois (voir _connection)."""
+    """`with get_db() as db:` puis db.execute(...). Commit auto en sortie si
+    le bloc a écrit, rollback si exception. La connexion reste ouverte
+    (réutilisée à chaud) et n'est prêtée qu'à un thread à la fois (voir
+    _connection)."""
+    global _last_used
     with _connection() as conn:
         cur = conn.cursor()
+        db = _Cursor(cur)
         try:
-            yield _Cursor(cur)
-            conn.commit()
+            yield db
+            if db.in_transaction:
+                conn.commit()
+            _last_used = time.time()
         except Exception:
-            conn.rollback()
+            _last_used = 0.0  # connexion peut-être tombée : à retester
+            if db.in_transaction:
+                conn.rollback()
             raise
         finally:
             cur.close()
@@ -615,18 +670,42 @@ def get_db():
 _initialized = False
 
 
+def _schema_mark():
+    """Clé, dans app_settings, qui dit que cette version-ci du schéma est en
+    place. C'est une empreinte de tout ce que joue init_db() : ajouter une
+    table ou une migration la change, et init_db() rejoue alors tout une
+    fois. Une clé par version, et non une valeur écrasée : deux versions du
+    site sur la même base (production et déploiement d'essai) se
+    rejoueraient sinon les migrations à tour de rôle."""
+    content = repr((TABLE_RENAMES, SCHEMA_STATEMENTS, MIGRATIONS, COLUMN_WIDENINGS, SEED_PARTNERS))
+    return "schema:" + hashlib.sha256(content.encode("utf-8")).hexdigest()[:20]
+
+
+def _schema_ready(cur):
+    try:
+        cur.execute("SELECT 1 FROM app_settings WHERE setting_key = %s", (_schema_mark(),))
+    except pymysql.err.ProgrammingError:  # base neuve : pas encore de table
+        return False
+    return cur.fetchone() is not None
+
+
 def init_db(force=False, report=False):
     """Crée le schéma s'il n'existe pas. Idempotent (CREATE TABLE IF NOT
-    EXISTS). Exécuté une fois par process au démarrage de l'app.
+    EXISTS). Exécuté une fois par process au démarrage de l'app — en une
+    seule requête quand le schéma est déjà à jour (_schema_ready) : tout
+    rejouer demande des dizaines d'allers-retours, à chaque réveil du site.
 
+    force=True (/admin/init) -> rejoue tout, sans se fier à cette marque.
     report=True -> renvoie une liste [{table, ms}] au lieu de rien, et
     n'avale pas les exceptions (utile pour /admin/init)."""
     global _initialized
     if _initialized and not force:
         return [] if report else None
-    import time
     timings = []
     with _connection() as conn, conn.cursor() as cur:
+        if not force and _schema_ready(cur):
+            _initialized = True
+            return timings if report else None
         for renamed in _rename_legacy_tables(cur):
             timings.append({"migration": f"RENAME TABLE {renamed}", "ms": 0})
         for stmt in SCHEMA_STATEMENTS:
@@ -643,9 +722,19 @@ def init_db(force=False, report=False):
                     raise
         for widened in _widen_columns(cur):
             timings.append({"migration": f"MODIFY COLUMN {widened}", "ms": 0})
-        created = _seed_partners(cur)
+        conn.begin()
+        try:
+            created = _seed_partners(cur)
+            # En dernier : la marque n'est posée que si tout a réussi.
+            cur.execute(
+                """INSERT INTO app_settings (setting_key, setting_value) VALUES (%s, '1')
+                   ON DUPLICATE KEY UPDATE updated_at = CURRENT_TIMESTAMP""",
+                (_schema_mark(),))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         if created:
             timings.append({"migration": f"{created} agences d'interim creees", "ms": 0})
-        conn.commit()
     _initialized = True
     return timings if report else None

@@ -1,3 +1,8 @@
+import hashlib
+import time
+from functools import lru_cache
+from pathlib import Path
+
 from flask import Flask, flash, g, jsonify, redirect, request, url_for
 
 from app.config import SECRET_KEY, MAX_UPLOAD_MB
@@ -10,6 +15,7 @@ def create_app():
     app.config["SECRET_KEY"] = SECRET_KEY
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
 
+    started = time.perf_counter()
     try:
         init_db()
         # Au moins un chauffeur doit pouvoir se connecter, sinon
@@ -19,7 +25,9 @@ def create_app():
             app.logger.warning("Amorçage de l'accès : %s", msg)
     except Exception as e:  # pragma: no cover - visible dans les logs Vercel
         app.logger.warning("init_db a échoué au démarrage : %s", e)
+    app.config["STARTUP_DATABASE_MS"] = 1000 * (time.perf_counter() - started)
     register_jinja_filters(app)
+    _version_static_files(app)
 
     from app.routes.auth import bp as auth_bp
     from app.routes.drivers import bp as drivers_bp
@@ -71,6 +79,28 @@ def create_app():
     return app
 
 
+@lru_cache(maxsize=256)
+def _file_version(path, modified):
+    """Empreinte du contenu, relue seulement si le fichier a changé."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:10]
+
+
+def _version_static_files(app):
+    """Ajoute ?v=<empreinte du contenu> à l'adresse des fichiers statiques.
+    vercel.json dit alors au téléphone de les garder pour de bon : rien à
+    redemander à l'ouverture suivante, et un fichier modifié change d'adresse,
+    donc se recharge. `v=None` : adresse nue."""
+    @app.url_defaults
+    def add_version(endpoint, values):
+        if endpoint != "static" or "v" in values:
+            return
+        path = Path(app.static_folder, values.get("filename", ""))
+        try:
+            values["v"] = _file_version(str(path), path.stat().st_mtime_ns)
+        except OSError:  # fichier absent : l'adresse nue donnera la 404
+            pass
+
+
 def _register_auth_guard(app):
     """Toute l'application est fermée par défaut : plutôt que de décorer
     chaque vue (et risquer d'en oublier une), on contrôle avant chaque
@@ -83,7 +113,7 @@ def _register_auth_guard(app):
        app.auth.PICKUP_PLAN_ENDPOINTS.
     """
     from app.auth import (PASSWORD_CHANGE_ENDPOINTS, current_user, endpoint_allowed,
-                          home_url, is_admin, is_pickup_plan_only, is_public_request,
+                          home_url, is_admin, is_file_request, is_pickup_plan_only, is_public_request,
                           load_current_user, must_change_password, refresh_auth_cookie,
                           wants_json)
 
@@ -94,16 +124,19 @@ def _register_auth_guard(app):
 
     @app.before_request
     def authenticate():
+        # Le même contenu pour tout le monde : inutile de lire la base.
+        if is_file_request():
+            g.current_user = None
+            return None
         try:
             g.current_user = load_current_user()
         except Exception as e:  # base injoignable : on ne connecte personne
             app.logger.warning("Lecture du chauffeur connecté impossible : %s", e)
             g.current_user = None
 
-        # Fichiers statiques, écran de connexion, routes portant leur propre
-        # secret : hors de tout contrôle de droits, connecté ou non. À
-        # vérifier en premier — un chauffeur connecté n'est pas autorisé sur
-        # l'endpoint `static`, il ne verrait plus ni CSS ni logo.
+        # Écran de connexion, routes portant leur propre secret : hors de tout
+        # contrôle de droits, connecté ou non. À vérifier en premier — un
+        # chauffeur connecté n'est pas autorisé sur ces points d'entrée.
         if is_public_request():
             return None
 

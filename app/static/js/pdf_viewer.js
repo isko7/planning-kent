@@ -4,20 +4,23 @@
 // que confiés au lecteur du navigateur, qui peut être réglé pour les
 // télécharger au lieu de les afficher.
 
-// PDF.js est chargé en module (missions/_pdf_tools.html), donc après la
-// page. null si le CDN ne répond pas. Sert aussi aux miniatures
-// (attachment_upload.js) et à la lecture des arrêts (stops_ocr.js).
+// PDF.js (gros) n'est chargé qu'à la première demande : le Planning, qui
+// s'ouvre sans PDF, n'a pas à l'attendre. null si le CDN ne répond pas à
+// temps. Sert aussi aux miniatures (attachment_upload.js) et à la lecture
+// des arrêts (stops_ocr.js).
 function waitForPdfJs(timeoutMs) {
-  return new Promise((resolve) => {
-    if (window.pdfjsLib) { resolve(window.pdfjsLib); return; }
-    const start = Date.now();
-    const t = setInterval(() => {
-      if (window.pdfjsLib || Date.now() - start > timeoutMs) {
-        clearInterval(t);
-        resolve(window.pdfjsLib || null);
-      }
-    }, 100);
+  const CDN = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.7.76/";
+  waitForPdfJs.loading = waitForPdfJs.loading || import(CDN + "pdf.min.mjs").then((lib) => {
+    lib.GlobalWorkerOptions.workerSrc = CDN + "pdf.worker.min.mjs";
+    return lib;
+  }).catch(() => {
+    waitForPdfJs.loading = null;  // la prochaine demande réessaiera
+    return null;
   });
+  return Promise.race([
+    waitForPdfJs.loading,
+    new Promise((resolve) => { setTimeout(resolve, timeoutMs, null); }),
+  ]);
 }
 
 window.KentPdfViewer = window.KentPdfViewer || (function () {

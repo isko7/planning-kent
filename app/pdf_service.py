@@ -12,6 +12,10 @@ Pipeline :
 
 Remplacer le moteur HTML -> PDF (WeasyPrint, Playwright/Chromium...) ne
 touche que render_html_to_pdf().
+
+pypdf, reportlab et Pillow sont importés dans les fonctions qui s'en servent :
+longs à charger, ils retarderaient le démarrage du site pour des pages qui
+n'en ont pas besoin.
 """
 import base64
 import html
@@ -22,11 +26,6 @@ import urllib.request
 from io import BytesIO
 
 from jinja2 import Template
-from pypdf import PdfReader, PdfWriter
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.utils import ImageReader
-from reportlab.pdfgen import canvas
-from PIL import Image
 
 from app import repo
 from app.config import (
@@ -86,6 +85,8 @@ def extract_pdf_pages(pdf_bytes: bytes, pages_spec: str) -> bytes:
     l'upload de pièce jointe quand l'utilisateur ne veut garder que
     certaines pages d'un PDF plus long (choisies via les miniatures
     PDF.js côté navigateur)."""
+    from pypdf import PdfReader, PdfWriter
+
     try:
         reader = PdfReader(BytesIO(pdf_bytes))
         n_pages = len(reader.pages)
@@ -376,6 +377,11 @@ def _attachment_to_pdf_bytes(attachment) -> bytes:
     if content_type == "application/pdf" or attachment["filename"].lower().endswith(".pdf"):
         return bytes(content)
     # Image (jpg/png/...) -> on l'enveloppe dans une page A4 pour l'insérer proprement.
+    from PIL import Image
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.utils import ImageReader
+    from reportlab.pdfgen import canvas
+
     img = Image.open(BytesIO(content)).convert("RGB")
     buf = BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
@@ -416,6 +422,8 @@ def generate_bc_pdf(mission_id: int):
 
 def generate_mission_pdf(mission_id: int):
     """Retourne (pdf_bytes, filename) pour la mission donnée."""
+    from pypdf import PdfReader, PdfWriter
+
     mission = repo.get_mission(mission_id)
     if not mission:
         raise PdfGenerationError("Mission introuvable")

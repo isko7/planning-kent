@@ -6,6 +6,8 @@
  * ne jamais montrer un planning périmé ni garder les données d'un compte
  * sur le téléphone. Seule la page « Pas de connexion » est gardée en cache,
  * pour s'afficher quand le réseau manque au lieu de l'erreur du navigateur.
+ * Le navigateur demande la page en même temps qu'il réveille ce script
+ * (navigation preload) : l'ouverture de l'application ne l'attend pas.
  * Les autres requêtes (images, scripts, appels de l'application) ne sont
  * pas touchées.
  *
@@ -26,6 +28,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
       .then((keys) => Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key))))
+      .then(() => self.registration.navigationPreload && self.registration.navigationPreload.enable())
       .then(() => self.clients.claim())
   );
 });
@@ -37,7 +40,8 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   if (event.request.mode !== "navigate" || event.request.method !== "GET") return;
   event.respondWith(
-    fetch(event.request).catch(() =>
-      caches.match(OFFLINE_URL).then((page) => page || Response.error()))
+    Promise.resolve(event.preloadResponse)
+      .then((preloaded) => preloaded || fetch(event.request))
+      .catch(() => caches.match(OFFLINE_URL).then((page) => page || Response.error()))
   );
 });
