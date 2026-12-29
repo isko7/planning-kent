@@ -3,7 +3,7 @@
   <div class="month-head__nav">
     <a class="month-head__arrow" rel="prev" title="Mois précédent" aria-label="Mois précédent" data-nav
        href="{{ url_for('planning.calendar_view', vue='mois', date=prev_month, driver_id=filters.driver_id) }}">‹</a>
-    <h2>{{ month_label }}</h2>
+    <h2 aria-live="polite">{{ month_label }}</h2>
     <a class="month-head__arrow" rel="next" title="Mois suivant" aria-label="Mois suivant" data-nav
        href="{{ url_for('planning.calendar_view', vue='mois', date=next_month, driver_id=filters.driver_id) }}">›</a>
   </div>
@@ -26,8 +26,11 @@
 
 {# Une ligne par semaine, une colonne par jour. Une mission est un vrai lien
    vers sa fiche (nouvel onglet au clic du milieu) ; planning_month.js
-   l'ouvre dans une sous-fenêtre au clic simple. #}
-<table class="month" id="month">
+   l'ouvre dans une sous-fenêtre au clic simple. Le mois se change aussi en
+   glissant à gauche ou à droite (planning_swipe.js). #}
+<div class="month-slider" data-month="{{ month.isoformat()[:7] }}" data-today="{{ today_date }}">
+<div class="month-slider__track">
+<table class="month">
   <thead>
     <tr>
       <th class="month__week" scope="col" title="Numéro de semaine"><abbr title="Semaine">S</abbr></th>
@@ -61,3 +64,5 @@
     {% endfor %}
   </tbody>
 </table>
+</div>
+</div>

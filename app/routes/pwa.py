@@ -26,7 +26,9 @@ THEME_COLOR = "#17181c"
 @bp.route("/manifest.webmanifest")
 def manifest():
     def icon(filename, size, purpose="any"):
-        return {"src": url_for("static", filename=f"img/{filename}"), "sizes": f"{size}x{size}",
+        # v=None : adresse fixe, pour que le téléphone ne croie pas à une
+        # nouvelle icône.
+        return {"src": url_for("static", filename=f"img/{filename}", v=None), "sizes": f"{size}x{size}",
                 "type": "image/png", "purpose": purpose}
 
     data = {

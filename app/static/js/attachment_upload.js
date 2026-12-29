@@ -1,7 +1,7 @@
 // Pièce jointe : glisser-déposer + choix des pages d'un PDF à joindre.
 //
 // Le rendu des miniatures se fait entièrement dans le navigateur via
-// PDF.js (chargé en <script type="module"> dans missions/_attachments.html) :
+// PDF.js (waitForPdfJs, dans pdf_viewer.js) :
 // aucun envoi au serveur tant que l'utilisateur n'a pas choisi les pages
 // et cliqué "Joindre" (fiche) ou enregistré la mission (formulaire OM).
 // Si PDF.js ne se charge pas (CDN bloqué), le picker ne s'affiche
@@ -17,6 +17,7 @@ function initAttachmentUpload() {
   const dropzone = document.getElementById("attach-dropzone");
   const fileInput = document.getElementById("attach-file");
   if (!dropzone || !fileInput) return;
+  waitForPdfJs(0);  // chargé d'avance : prêt quand un PDF sera choisi
 
   const filenameEl = document.getElementById("attach-filename");
   const pagesInput = document.getElementById("attach-pages");

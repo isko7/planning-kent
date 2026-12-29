@@ -989,10 +989,23 @@ footer.app-footer { text-align: center; color: var(--muted); font-size: 12px; pa
 .month-head__arrow:hover { background: var(--hover); text-decoration: none; }
 .month-head__filter select { padding: 7px 10px; font-size: 13px; }
 
+/* Le mois glisse à gauche ou à droite sous le doigt (planning_swipe.js) ;
+   de haut en bas, c'est la page qui défile. */
+.month-slider { margin-bottom: 14px; touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
+.month-slider.is-sliding { overflow: hidden; cursor: grabbing; }
+.month-slider.is-sliding .month-slider__track { will-change: transform; }
+.month-slider.is-sliding a, .month-slider.is-sliding button { pointer-events: none; }
+.month-slider__track { position: relative; }
+.month-slider__side { position: absolute; top: 0; width: 100%; }
+/* Mois dont les missions arrivent (connexion lente). */
+.month[aria-busy="true"] .month__num { animation: month-wait .7s .4s infinite alternate ease-in-out; }
+@keyframes month-wait { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .month[aria-busy="true"] .month__num { animation: none; } }
+
 /* La hauteur d'un tableau est un minimum : le mois remplit l'écran, et une
    semaine chargée s'allonge plutôt que de cacher des missions. */
 .month {
-  width: 100%; height: calc(100vh - 280px); margin-bottom: 14px; table-layout: fixed;
+  width: 100%; height: calc(100vh - 280px); table-layout: fixed;
   border-collapse: collapse; background: var(--surface); border: 1px solid var(--line);
 }
 .month abbr { text-decoration: none; }
@@ -1026,7 +1039,8 @@ button.month__num { cursor: pointer; }
   .month-head h2 { min-width: 0; }
   .month-head__filter { flex: 1; }
   /* Bord à bord : chaque pixel compte pour les noms. */
-  .month { width: calc(100% + 28px); margin-inline: -14px; border-inline: 0; height: calc(100vh - 290px); }
+  .month-slider { margin-inline: -14px; }
+  .month { border-inline: 0; height: calc(100vh - 290px); }
   .month__week { width: 20px; font-size: 10px; }
   .month__day { padding: 2px 1px 4px; }
   /* Le nom en entier, sur autant de lignes qu'il faut : coupé, on ne

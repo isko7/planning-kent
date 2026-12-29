@@ -46,46 +46,105 @@
     scroller.scrollLeft = track.getBoundingClientRect().width * minute / 1440;
   }
 
-  // ------------------------------------------------- changer de date, filtrer
-  let request = null;
+  // -------------------------------------------------------- pages lues
+  // Le calendrier d'une date et d'un filtre (le contenu de #planning-body),
+  // gardé le temps de la visite : revenir à un mois déjà lu, ou lu d'avance
+  // (planning_swipe.js), est immédiat. Passé FRESH, il s'affiche quand même,
+  // et il est relu aussitôt.
+  const FRESH = 60 * 1000;
+  const KEPT = 9;
+  const pages = new Map();  // clé -> { content, at, reading }
 
-  // `back` : retour ou avance du navigateur, la vue est celle de l'adresse.
-  // Sinon c'est celle affichée à l'arrivée de la réponse — on a pu en
-  // changer entre-temps.
-  async function load(href, { push = false, back = false, orElse = () => { window.location.href = href; } } = {}) {
-    if (request) request.abort();
-    const mine = request = new AbortController();
-    body.setAttribute("aria-busy", "true");
+  function keyOf(href) {
+    const query = new URL(href, window.location.href).searchParams;
+    // Sans date : aujourd'hui, selon le serveur.
+    return (query.get("date") || body.querySelector("[data-today]").dataset.today)
+      + " " + (query.get("driver_id") || "");
+  }
+
+  function keep(key, page) {
+    pages.delete(key);
+    pages.set(key, page);
+    if (pages.size > KEPT) pages.delete(pages.keys().next().value);
+  }
+
+  // Le calendrier de cette adresse, du serveur s'il n'a pas été lu à
+  // l'instant (toujours du serveur si `fresh`).
+  function read(href, { fresh = false } = {}) {
+    const key = keyOf(href);
+    const page = pages.get(key) || { content: null, at: 0, reading: null };
+    if (!fresh && page.reading) return page.reading;
+    if (!fresh && page.content && Date.now() - page.at < FRESH) return Promise.resolve(page.content);
+    const reading = fetch(href).then(async (resp) => {
+      const doc = new DOMParser().parseFromString(await resp.text(), "text/html");
+      const content = doc.getElementById("planning-body");
+      if (!resp.ok || !content) throw new Error("réponse sans planning");
+      if (page.reading === reading) Object.assign(page, { content, at: Date.now() });
+      return content;
+    }).finally(() => { if (page.reading === reading) page.reading = null; });
+    page.reading = reading;
+    keep(key, page);
+    return reading;
+  }
+
+  // -------------------------------------------- changer de date, filtrer
+  function place(content, view) {
+    // La flèche qu'on vient d'activer au clavier garde la main.
+    const used = body.contains(document.activeElement) && document.activeElement.rel;
+    // Une copie : l'original resservira.
+    body.replaceChildren(...document.importNode(content, true).childNodes);
+    grid.render();
+    show(view);
+    if (used) {
+      const again = Array.from(body.querySelectorAll(`a[rel="${used}"]`)).find((a) => a.getClientRects().length);
+      if (again) again.focus({ preventScroll: true });
+    }
+    body.dispatchEvent(new CustomEvent("planning:placed"));
+  }
+
+  let loading = null;  // lecture dont on attend l'affichage
+
+  // `quiet` : relecture en arrière-plan, le calendrier affiché reste net.
+  async function load(href, options = {}) {
+    const { push = false, quiet = false, fresh = true, view = null,
+            orElse = () => { window.location.href = href; } } = options;
+    const mine = loading = { href, options };
+    if (quiet) body.removeAttribute("aria-busy");
+    else body.setAttribute("aria-busy", "true");
     try {
-      const resp = await fetch(href, { signal: mine.signal });
-      const page = new DOMParser().parseFromString(await resp.text(), "text/html");
-      const fresh = page.getElementById("planning-body");
-      if (!resp.ok || !fresh) throw new Error("réponse sans planning");
-      // La flèche qu'on vient d'activer au clavier garde la main.
-      const used = body.contains(document.activeElement) && document.activeElement.rel;
-      body.replaceChildren(...fresh.childNodes);
-      const view = back ? page.getElementById("planning").dataset.view : root.dataset.view;
-      if (push) window.history.pushState(null, "", withView(href, view));
-      grid.render();
-      show(view);
-      if (used) {
-        const again = Array.from(body.querySelectorAll(`a[rel="${used}"]`)).find((a) => a.getClientRects().length);
-        if (again) again.focus({ preventScroll: true });
-      }
+      const content = await read(href, { fresh });
+      if (loading !== mine) return;
+      // La vue affichée à l'arrivée de la réponse : on a pu en changer
+      // entre-temps.
+      const shown = view || root.dataset.view;
+      if (push) window.history.pushState(null, "", withView(href, shown));
+      place(content, shown);
     } catch (e) {
-      if (!mine.signal.aborted) orElse();
+      if (loading === mine) orElse();
     } finally {
-      if (request === mine) {
-        request = null;
+      if (loading === mine) {
+        loading = null;
         body.removeAttribute("aria-busy");
       }
     }
   }
 
+  // Affiche tout de suite un calendrier déjà lu, et le relit s'il date un
+  // peu ; sinon va le chercher.
+  function go(href, view = root.dataset.view) {
+    const page = pages.get(keyOf(href));
+    if (!page || !page.content) return load(href, { view, fresh: false, quiet: true });
+    loading = null;
+    body.removeAttribute("aria-busy");
+    place(page.content, view);
+    if (Date.now() - page.at < FRESH) return Promise.resolve();
+    return load(href, { quiet: true, orElse() {} });
+  }
+
   root.addEventListener("click", (e) => {
     const link = e.target.closest("a[data-view-link], a[data-nav]");
     // Ctrl, Maj, Cmd + clic : nouvel onglet, comme tout lien.
-    if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if (e.defaultPrevented || !link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     if (link.dataset.viewLink) {
       window.history.replaceState(null, "", link.href);
@@ -111,14 +170,37 @@
       e.target.form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     }
   });
-  window.addEventListener("popstate", () => load(window.location.href, { back: true }));
+  // Retour ou avance du navigateur : la vue est celle de l'adresse.
+  const firstView = root.dataset.view;
+  window.addEventListener("popstate", () => {
+    go(window.location.href, new URLSearchParams(window.location.search).get("vue") || firstView);
+  });
 
+  // Le calendrier d'arrivée, avant que les scripts n'y touchent.
+  keep(keyOf(window.location.href), { content: body.cloneNode(true), at: Date.now(), reading: null });
   grid.render();
   show(root.dataset.view);
 
+  let held = null;
   window.KentPlanning = {
     // Relit les missions affichées (l'une vient d'être modifiée). Hors
     // ligne, le calendrier reste tel quel.
-    refresh() { return load(window.location.href, { orElse() {} }); },
+    refresh() {
+      pages.clear();
+      return load(window.location.href, { orElse() {} });
+    },
+    read,
+    // Le calendrier déjà lu pour cette adresse, ou null.
+    kept(href) { const page = pages.get(keyOf(href)); return page ? page.content : null; },
+    // Va à cette adresse (historique compris).
+    go(href) {
+      held = null;
+      window.history.pushState(null, "", href);
+      return go(href);
+    },
+    // Pendant un glissement, rien ne remplace le calendrier : ce qui allait
+    // s'afficher attend resume().
+    hold() { held = held || loading; loading = null; },
+    resume() { const wait = held; held = null; if (wait) load(wait.href, { ...wait.options, fresh: false }); },
   };
 })();
