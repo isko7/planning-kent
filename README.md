@@ -355,6 +355,11 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
     **sous-fenêtre** sans quitter le mois (panneau flottant,
     `planning_month.js`), un clic ailleurs dans le jour en donne la liste. Une
     mission modifiée dans la sous-fenêtre est mise à jour aussitôt.
+    Le mois se change **en glissant à gauche ou à droite**, au doigt ou à la
+    souris (`planning_swipe.js`) : il suit le geste, et les flèches jouent la
+    même animation. Les deux mois voisins sont lus d'avance, l'un après
+    l'autre ; passé une minute, un mois gardé s'affiche tout de suite et est
+    relu en arrière-plan.
   - **Hebdo** : la grille horaire, un jour par colonne. La largeur d'un jour
     s'ajuste en tirant le bord de son en-tête (au doigt comme à la souris) ;
     les colonnes reprennent des largeurs égales au changement de semaine, ou
@@ -590,9 +595,9 @@ véhicules, clients et missions.
 
 | Besoin | Choix | Détail |
 |---|---|---|
-| Hébergement | **Vercel** | `api/index.py` sert l'app Flask (WSGI) ; `vercel.json` réécrit toutes les routes vers cette fonction. |
+| Hébergement | **Vercel** | `api/index.py` sert l'app Flask (WSGI) ; `vercel.json` réécrit toutes les routes vers cette fonction. CSS, JS et images n'y passent pas : la publication copie `app/static` dans `public/static`, servi par le CDN et gardé un an par le navigateur (leur adresse porte `?v=<empreinte du contenu>` : un fichier modifié se recharge). Rien d'autre du dépôt n'est publié. |
 | Serveur web | **Flask** | Pas de build front : pages en Jinja2 + JS vanilla. |
-| Base de données | **MySQL** (`PyMySQL`, pur Python) | Connexion via `DATABASE_URL`. Schéma dans `app/db.py`, accès aux données isolé dans `app/repo.py`. Une seule connexion, gardée chaude d'une requête à l'autre (la poignée de main TLS vers TiDB coûte cher) et **prêtée à un thread à la fois** : PyMySQL n'est pas sûr entre threads, deux requêtes simultanées mélangeaient leurs paquets sur la même socket. |
+| Base de données | **MySQL** (`PyMySQL`, pur Python) | Connexion via `DATABASE_URL`. Schéma dans `app/db.py`, accès aux données isolé dans `app/repo.py`. Une seule connexion, gardée chaude d'une requête à l'autre (la poignée de main TLS vers TiDB coûte cher) et **prêtée à un thread à la fois** : PyMySQL n'est pas sûr entre threads, deux requêtes simultanées mélangeaient leurs paquets sur la même socket. Une page dure surtout ses allers-retours avec la base : une lecture en fait un seul (ni transaction, ni test de la connexion si elle vient de servir), une écriture ouvre une transaction. |
 | Templates OM/BC | **HTML + Jinja2**, stockés en base (table `templates`) | Éditables depuis l'interface. |
 | HTML → PDF | **Chrome headless** (`api/render_pdf.js`, `@sparticuz/chromium`) | 2ᵉ fonction serverless Node, appelée en HTTP interne par Flask. Les règles CSS `@page` des templates sont respectées (`preferCSSPageSize`). En local : `wkhtmltopdf`. |
 | Fusion OM + PJ + BC | **pypdf** | Les pièces jointes sont stockées en base (`LONGBLOB`). |
@@ -642,6 +647,14 @@ place sont mises à niveau au démarrage : `MIGRATIONS` ajoute les colonnes
 manquantes, `COLUMN_WIDENINGS` élargit celles devenues trop courtes (un
 `MODIFY COLUMN` ne se signalant pas comme « déjà appliqué », la longueur
 actuelle est lue dans `information_schema` avant de jouer la DDL).
+
+Tout cela n'est joué qu'une fois par version du schéma : `init_db()` pose
+ensuite dans `app_settings` une marque (`schema:<empreinte>`), et les
+démarrages suivants se contentent de la lire. Sur Vercel, le site démarre à
+la première visite après un temps sans personne : cette visite attendait
+sinon des dizaines d'allers-retours. Après une modification faite à la main
+dans la base, `/admin/init` rejoue tout sans regarder la marque. Chaque
+démarrage écrit sa durée dans les logs (« Démarrage en … ms »).
 
 ---
 
