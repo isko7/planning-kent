@@ -509,32 +509,36 @@ def driver_color(driver):
 
 
 # ------------------------------------------------ replanification (retour)
-def _respace_times(times, start_minutes):
-    """Suite d'heures réancrée sur `start_minutes`, écarts conservés.
+def _respace_times(stops, start_minutes):
+    """Heures des arrêts d'un aller repris à l'envers, réancrées sur
+    `start_minutes`, écarts conservés.
 
-    L'écart est pris en valeur absolue : une suite décroissante — les heures
-    d'un aller repris à l'envers — redevient croissante. Le retour enchaîne
-    les mêmes tronçons dans l'autre sens, donc les mêmes durées (45 min,
-    1 h 20 puis 2 h à l'aller donnent 2 h, 1 h 20 puis 45 min au retour).
+    La suite est décroissante, chaque écart est donc pris en valeur absolue :
+    le retour enchaîne les mêmes tronçons dans l'autre sens, donc les mêmes
+    durées (45 min, 1 h 20 puis 2 h à l'aller donnent 2 h, 1 h 20 puis 45 min
+    au retour) — et les mêmes attentes, si longues soient-elles.
 
-    Un écart de plus de 12 heures est lu comme un passage de minuit (23:30
-    puis 00:40 font 1 h 10, pas 22 h 50) : aucune tournée n'attend une
-    demi-journée entre deux arrêts.
+    Deux arrêts à des dates différentes comptent les jours qui les séparent.
+    À la même date, une heure qui remonte de plus de 12 heures est lue comme
+    un passage de minuit (00:40 puis 23:30 font 1 h 10, pas 22 h 50).
 
     Renvoie des minutes depuis minuit du premier jour (donc au-delà de 1440
     si la tournée passe minuit), et None là où il n'y avait pas d'heure.
     """
     out = []
     elapsed = 0
-    previous = None
-    for value in times:
-        value = normalize_time(value or "")
+    previous = previous_day = None
+    for stop in stops:
+        value = normalize_time(stop.get("stop_time") or "")
         minutes = _to_minutes(value) if is_valid_time(value) else None
         if minutes is not None:
+            day = parse_iso_date(stop.get("stop_date"))
             if previous is not None:
-                gap = abs(minutes - previous)
-                elapsed += 1440 - gap if gap > 720 else gap
-            previous = minutes
+                back = previous - minutes
+                if day and previous_day and day != previous_day:
+                    back += (previous_day - day).days * 1440
+                elapsed += 1440 + back if -1440 < back < -720 else abs(back)
+            previous, previous_day = minutes, day
         out.append(start_minutes + elapsed if minutes is not None else None)
     return out
 
@@ -549,7 +553,7 @@ def reschedule_stops(stops, start_date, start_time):
     if not day or not is_valid_time(start):
         return None
     start_minutes = _to_minutes(start)
-    times = _respace_times([s.get("stop_time") for s in stops], start_minutes)
+    times = _respace_times(stops, start_minutes)
     shift = None
     for stop, total in zip(stops, times):
         if total is None:
@@ -586,8 +590,78 @@ def stop_place_label(stop):
 
 
 def _place_key(text):
-    """Comparaison d'un lieu sans tenir compte de la casse ni des espaces."""
-    return " ".join((text or "").split()).casefold()
+    """Comparaison d'un lieu sans tenir compte de la casse, des accents ni
+    des espaces."""
+    return " ".join(_fold(text or "").split())
+
+
+def stops_by_bc(stops):
+    """Les arrêts d'une mission, un groupe par Billet Collectif, dans l'ordre
+    de leur numéro (`bc_number`, 1 s'il manque)."""
+    groups = {}
+    for stop in stops or []:
+        groups.setdefault(stop.get("bc_number") or 1, []).append(stop)
+    return [groups[number] for number in sorted(groups)]
+
+
+def renumber_bcs(stops):
+    """Numérote les Billets Collectifs 1, 2, 3… dans l'ordre où ils se
+    présentent, et renvoie les arrêts rangés BC par BC."""
+    numbers = {}
+    for stop in stops:
+        stop["bc_number"] = numbers.setdefault(stop.get("bc_number") or 1, len(numbers) + 1)
+    return sorted(stops, key=lambda stop: stop["bc_number"])
+
+
+def _stop_moments(stops):
+    """Le moment de chaque arrêt d'un BC, en minutes, jamais avant celui de
+    l'arrêt qui le précède : l'ordre du BC est celui de la saisie. Une heure
+    qui recule de plus de 12 heures a passé minuit. Sans heure, un arrêt suit
+    le précédent, à défaut le suivant ; un BC sans aucune heure vient après
+    les autres."""
+    moments, previous = [], None
+    for stop in stops:
+        time = normalize_time(stop.get("stop_time") or "")
+        if is_valid_time(time):
+            day = parse_iso_date(stop.get("stop_date"))
+            moment = (day.toordinal() if day else 0) * 1440 + _to_minutes(time)
+            if previous is not None and moment < previous:
+                moment = max(previous, moment + 1440) if previous - moment > 720 else previous
+            previous = moment
+        moments.append(previous)
+    first = next((m for m in moments if m is not None), float("inf"))
+    return [first if m is None else m for m in moments]
+
+
+def chronological_stops(stops):
+    """Les arrêts de tous les Billets Collectifs d'une mission, dans l'ordre
+    de passage. Même règle que bc_blocks.js:tripStops, d'où le formulaire tire
+    les trajets."""
+    groups = stops_by_bc(stops)
+    if len(groups) < 2:
+        return list(stops or [])
+    timed = [pair for group in groups for pair in zip(_stop_moments(group), group)]
+    return [stop for _moment, stop in sorted(timed, key=lambda pair: pair[0])]
+
+
+def _trip_places(stops):
+    """Les lieux de passage — { label, time, stops } — d'arrêts pris dans
+    l'ordre de passage. Deux arrêts qui se suivent au même endroit et à la
+    même heure (deux BC pris en charge ensemble) n'en font qu'un, comme dans
+    bc_blocks.js:tripStops."""
+    places = []
+    for stop in stops or []:
+        label, time = stop_place_label(stop), normalize_time(stop.get("stop_time") or "")
+        here = places[-1] if places else None
+        if here and _place_key(here["label"]) == _place_key(label) and (
+                (time and time == here["time"])
+                or (here["stops"][0].get("stop_type") == stop.get("stop_type")
+                    and not (time and here["time"]))):
+            here["time"] = here["time"] or time
+            here["stops"].append(stop)
+        else:
+            places.append({"label": label, "time": time, "stops": [stop]})
+    return places
 
 
 def retime_legs_from_stops(legs, stops):
@@ -598,28 +672,44 @@ def retime_legs_from_stops(legs, stops):
     l'arrêt B en fin. Le dépôt n'étant pas un arrêt, les heures qui le
     concernent restent vides : c'est le chauffeur qui renseigne sa prise et
     sa fin de service. Les lignes sans flèche (prise/fin de service, pause,
-    relais) sont vidées — elles se rapportaient à l'ancien horaire.
+    relais) sont vidées — elles se rapportaient à l'ancien horaire —, sauf
+    l'attente sur place entre deux arrêts au même endroit (déposer un groupe,
+    le reprendre plus tard) : elle va de l'un à l'autre.
 
     Sert au trajet retour : ses trajets sont ceux de l'aller dans l'ordre
-    inverse, leurs heures d'origine n'ont donc plus aucun sens. Modifie
-    `legs` sur place."""
-    arrets = [(stop_place_label(s), normalize_time(s.get("stop_time") or "")) for s in stops or []]
+    inverse, leurs heures d'origine n'ont donc plus aucun sens. `stops` est
+    dans l'ordre de passage. Modifie `legs` sur place."""
+    arrets = _trip_places(stops)
     suivant = 0       # prochain arrêt attendu, dans l'ordre des trajets
     precedent = ""    # heure de l'arrêt d'où part le trajet courant
+    arrive = False    # le trajet d'avant a mené à l'arrêt attendu
     for leg in legs or []:
         label = leg.get("label") or ""
         if LEG_ARROW not in label:
             leg["start_time"] = ""
             leg["end_time"] = ""
+            if (arrive and suivant < len(arrets) and _is_pause(leg)
+                    and _place_key(arrets[suivant]["label"]) == _place_key(arrets[suivant - 1]["label"])):
+                leg["start_time"], leg["end_time"] = precedent, arrets[suivant]["time"]
+                precedent = arrets[suivant]["time"]
+                suivant += 1
             continue
         _, _, destination = label.partition(LEG_ARROW)
         arrivee = ""
-        if suivant < len(arrets) and _place_key(arrets[suivant][0]) == _place_key(destination):
-            arrivee = arrets[suivant][1]
+        arrive = (suivant < len(arrets)
+                  and _place_key(arrets[suivant]["label"]) == _place_key(destination))
+        if arrive:
+            arrivee = arrets[suivant]["time"]
             suivant += 1
         leg["start_time"] = precedent
         leg["end_time"] = arrivee
         precedent = arrivee
+
+
+def _is_pause(leg):
+    """Une pause : ni véhicule, ni relais, ni prise ou fin de service."""
+    return (not leg.get("vehicle_id") and not leg.get("is_relay")
+            and not _fold(leg.get("label") or "").startswith(("prise de service", "fin de service")))
 
 
 # Un aéroport, dans un libellé d'arrêt ou dans l'adresse d'une adresse
@@ -652,36 +742,52 @@ def place_airport_pause(legs, stops, is_airport_stop, pause_label):
     elle est retirée, et une autre est posée si le premier arrêt du retour
     est un aéroport. Heures vides, à renseigner. Modifie `legs` sur place.
 
-    `is_airport_stop(stop)` : l'arrêt est-il un aéroport."""
+    Avec plusieurs Billets Collectifs, la règle vaut pour chacun : la
+    première prise en charge et la dernière dépose d'un BC. L'attente entre
+    deux arrêts au même endroit, elle, reste. `stops` est dans l'ordre de
+    passage ; `is_airport_stop(stop)` : l'arrêt est-il un aéroport."""
     if not stops:
         return
+    groups = stops_by_bc(stops)
+    firsts = [stops[0]] + [g[0] for g in groups if g[0].get("stop_type") == "prise_en_charge"]
+    lasts = [stops[-1]] + [g[-1] for g in groups if g[-1].get("stop_type") == "depose"]
 
-    def arrives_at(leg, stop):
-        origin, arrow, destination = (leg.get("label") or "").partition(LEG_ARROW)
-        return bool(arrow) and _place_key(destination) == _place_key(stop_place_label(stop))
+    def among(place, group):
+        return any(stop is other for stop in place["stops"] for other in group)
+
+    def destination(leg):
+        _origin, arrow, end = (leg.get("label") or "").partition(LEG_ARROW)
+        return _place_key(end) if arrow else None
 
     def is_wait(leg):
         return (not leg.get("vehicle_id") and not leg.get("is_relay")
                 and _fold(leg.get("label")) == _fold(pause_label))
 
-    last, first = stops[-1], stops[0]
-    if is_airport_stop(last):
-        for i in range(len(legs) - 2, -1, -1):
-            if arrives_at(legs[i], last):
-                if is_wait(legs[i + 1]):
-                    del legs[i + 1]
-                break
-    if is_airport_stop(first):
-        for i, leg in enumerate(legs):
-            if arrives_at(leg, first):
-                if not (i + 1 < len(legs) and is_wait(legs[i + 1])):
-                    legs.insert(i + 1, {
-                        "start_time": "", "end_time": "", "vehicle_id": None, "label": pause_label,
-                        "is_checkpoint": False, "is_relay": False, "relay_driver_id": None,
-                        "distance_m": None, "from_latitude": None, "from_longitude": None,
-                        "to_latitude": None, "to_longitude": None,
-                    })
-                break
+    position = 0  # trajets déjà parcourus
+    places = _trip_places(stops)
+    keys = [_place_key(place["label"]) for place in places]
+    for index, (place, key) in enumerate(zip(places, keys)):
+        # Arrêt sur place : aucun trajet n'y mène.
+        if index and keys[index - 1] == key:
+            continue
+        arrival = next((i for i in range(position, len(legs)) if destination(legs[i]) == key), None)
+        if arrival is None:
+            continue
+        position = arrival + 1
+        # Suivi d'un arrêt au même endroit : la pause est l'attente entre eux.
+        if keys[index + 1:index + 2] == [key] or not is_airport_stop(place["stops"][0]):
+            continue
+        waiting = position < len(legs) and is_wait(legs[position])
+        if among(place, firsts):
+            if not waiting:
+                legs.insert(position, {
+                    "start_time": "", "end_time": "", "vehicle_id": None, "label": pause_label,
+                    "is_checkpoint": False, "is_relay": False, "relay_driver_id": None,
+                    "distance_m": None, "from_latitude": None, "from_longitude": None,
+                    "to_latitude": None, "to_longitude": None,
+                })
+        elif waiting and among(place, lasts):
+            del legs[position]
 
 
 def balance_passenger_counts(stops):
@@ -850,12 +956,12 @@ def flight_label(number, time):
 
 def pickup_dropoff_times(stops):
     """Heure de prise en charge et heure de dépose d'une mission, d'après les
-    arrêts du Billet Collectif (dans leur ordre) : la première prise en
-    charge horodatée et la dernière dépose horodatée — tout le monde est
+    arrêts de ses Billets Collectifs (dans l'ordre de passage) : la première
+    prise en charge horodatée et la dernière dépose horodatée — tout le monde est
     à bord de la première à la seconde. (None, None) sans arrêt horodaté ;
     l'une des deux peut manquer (que des déposes, par exemple)."""
     pickup = dropoff = None
-    for stop in stops or []:
+    for stop in chronological_stops(stops):
         time = normalize_time((stop.get("stop_time") or "").strip())
         if not is_valid_time(time):
             continue
@@ -901,6 +1007,7 @@ def register_jinja_filters(app):
     app.jinja_env.filters["linkify"] = lambda text: Markup(linkify(text, styled=False))
     app.jinja_env.globals["flight_direction_from_name"] = flight_direction_from_name
     app.jinja_env.filters["stop_place"] = stop_place_label
+    app.jinja_env.filters["stops_by_bc"] = stops_by_bc
     app.jinja_env.filters["place_line"] = place_line
     # Lus par places.js (templates/_places.html) : une seule liste de mots.
     app.jinja_env.globals["street_words"] = STREET_WORDS

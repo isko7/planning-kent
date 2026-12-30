@@ -412,6 +412,15 @@ table.edit-rows td.row-actions { white-space: nowrap; text-align: right; }
 .row-move:hover { color: var(--ink, #1a1a1a); }
 .row-move:disabled { opacity: .3; cursor: default; }
 .add-row-btn { margin-top: 4px; }
+/* Billets Collectifs d'une mission : un bloc chacun, séparés d'un trait. */
+.bc-block + .bc-block { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.bc-block__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.bc-block__head[hidden] { display: none; }
+.bc-title { margin: 0; font-size: 14px; }
+.data-table + .bc-title { margin-top: 18px; }
+.card > .bc-title { margin-bottom: 6px; }
+.btn.bc-remove { color: var(--err-text); }
+.bc-actions { margin-top: 16px; }
 /* Actions sous le tableau des trajets — ajouter une ligne, ouvrir
    l'itinéraire complet : collées aux récaps qu'elles suivent, comme l'était
    le bouton d'ajout seul. */
@@ -1367,7 +1376,7 @@ a.ft-row:hover { background: var(--hover-warm); text-decoration: none; }
     font-size: 11px; text-transform: uppercase; color: var(--muted); font-weight: 700;
   }
   table.edit-rows input, table.edit-rows select { font-size: 16px; }
-  #stops-table td:nth-child(1), #stops-table td:nth-child(4), #stops-table td:nth-child(5),
+  .stops-table td:nth-child(1), .stops-table td:nth-child(4), .stops-table td:nth-child(5),
   #legs-table td:nth-child(3), #legs-table td:nth-child(4),
   table.edit-rows td.row-actions { grid-column: 1 / -1; }
   table.edit-rows td.row-actions { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }

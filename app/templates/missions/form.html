@@ -1,5 +1,68 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Nouvel ordre de mission' if is_new else 'Modifier ' ~ mission.reference }}{% endblock %}
+{# Une ligne d'arrêt, enregistrée ou neuve (gabarit). stop_bc[] : le numéro
+   du Billet Collectif auquel elle appartient, tenu par bc_blocks.js. #}
+{% macro stop_row(s, bc_number) %}
+          <tr>
+            <td>
+              <select name="stop_type[]">
+                <option value="prise_en_charge" {{ 'selected' if s.stop_type != 'depose' }}>Prise en charge</option>
+                <option value="depose" {{ 'selected' if s.stop_type == 'depose' }}>Dépose</option>
+              </select>
+              <input type="hidden" name="stop_bc[]" value="{{ bc_number }}">
+            </td>
+            <td><input type="date" name="stop_date[]" value="{{ s.stop_date or mission.mission_date or '' }}"></td>
+            <td><input type="text" name="stop_time[]" value="{{ s.stop_time or '' }}" placeholder="13:00" data-time></td>
+            <td><input type="text" name="stop_city[]" value="{{ s.city or '' }}"></td>
+            <td>
+              {# 📍 : point GPS posé sur une carte (stop_point.js), porté par le
+                 champ caché (« lat,lng »). Vide : l'adresse est cherchée
+                 comme d'habitude. #}
+              <div class="stop-address">
+                <input type="text" name="stop_address[]" value="{{ s.address or '' }}">
+                <button type="button" class="stop-point-btn" aria-label="Point GPS de l'arrêt"
+                        title="Poser le point GPS de l'arrêt sur une carte">📍</button>
+              </div>
+              <input type="hidden" name="stop_point[]"
+                     value="{{ (s.latitude ~ ',' ~ s.longitude) if (s.latitude is number and s.longitude is number) else '' }}">
+            </td>
+            <td><input type="number" min="1" name="stop_passenger_count[]" value="{{ s.passenger_count or 1 }}"></td>
+            <td class="row-actions">
+              <button type="button" class="row-move row-up" title="Monter">&#9650;</button>
+              <button type="button" class="row-move row-down" title="Descendre">&#9660;</button>
+              <button type="button" class="row-remove" title="Supprimer">&times;</button>
+            </td>
+          </tr>
+{% endmacro %}
+
+{# Un Billet Collectif : son titre et sa croix (cachés s'il est seul), ses
+   arrêts, son bouton d'ajout. #}
+{% macro bc_block(stops, number, total) %}
+        <section class="bc-block">
+          <div class="bc-block__head" {{ 'hidden' if total < 2 }}>
+            <h3 class="bc-title">Billet Collectif <span class="bc-number">{{ number }}</span></h3>
+            <button type="button" class="btn btn--ghost btn--sm bc-remove">✕ Retirer ce BC</button>
+          </div>
+          <table class="edit-rows stops-table">
+            <thead>
+              <tr>
+                <th style="width:15%;">Type</th>
+                <th style="width:13%;">Date</th>
+                <th style="width:10%;">Heure</th>
+                <th style="width:18%;">Ville</th>
+                <th style="width:26%;">Adresse</th>
+                <th style="width:10%;">Voyageurs</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody class="stops-body">
+              {% for s in stops %}{{ stop_row(s, number) }}{% endfor %}
+            </tbody>
+          </table>
+          <button type="button" class="btn btn--secondary btn--sm add-row-btn add-stop-row">+ Ajouter un arrêt</button>
+        </section>
+{% endmacro %}
+
 {% block content %}
   {% include "missions/_pdf_tools.html" %}
   {% from "missions/_linked_missions.html" import linked_missions_card, linked_missions_overlays %}
@@ -257,64 +320,22 @@
       </div>
     </details>
 
-    <div class="card">
+    {# Un bloc par Billet Collectif (bc_blocks.js) : un seul d'ordinaire,
+       sans titre ; plusieurs pour un aller le matin et un retour le soir, par
+       exemple. « Générer les trajets » lit les arrêts de tous les blocs. #}
+    <div class="card" id="bc-card">
       <h2>Arrêts — Billet Collectif</h2>
-      <table class="edit-rows" id="stops-table">
-        <thead>
-          <tr>
-            <th style="width:15%;">Type</th>
-            <th style="width:13%;">Date</th>
-            <th style="width:10%;">Heure</th>
-            <th style="width:18%;">Ville</th>
-            <th style="width:26%;">Adresse</th>
-            <th style="width:10%;">Voyageurs</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody id="stops-body">
-          {% for s in (mission.stops or []) %}
-          <tr>
-            <td>
-              <select name="stop_type[]">
-                <option value="prise_en_charge" {{ 'selected' if s.stop_type == 'prise_en_charge' }}>Prise en charge</option>
-                <option value="depose" {{ 'selected' if s.stop_type == 'depose' }}>Dépose</option>
-              </select>
-            </td>
-            <td><input type="date" name="stop_date[]" value="{{ s.stop_date or mission.mission_date or '' }}"></td>
-            <td><input type="text" name="stop_time[]" value="{{ s.stop_time or '' }}" placeholder="13:00" data-time></td>
-            <td><input type="text" name="stop_city[]" value="{{ s.city or '' }}"></td>
-            <td>
-              {# 📍 : point GPS posé sur une carte (stop_point.js), porté par le
-                 champ caché (« lat,lng »). Vide : l'adresse est cherchée
-                 comme d'habitude. #}
-              <div class="stop-address">
-                <input type="text" name="stop_address[]" value="{{ s.address or '' }}">
-                <button type="button" class="stop-point-btn" aria-label="Point GPS de l'arrêt"
-                        title="Poser le point GPS de l'arrêt sur une carte">📍</button>
-              </div>
-              <input type="hidden" name="stop_point[]"
-                     value="{{ (s.latitude ~ ',' ~ s.longitude) if (s.latitude is number and s.longitude is number) else '' }}">
-            </td>
-            <td><input type="number" min="1" name="stop_passenger_count[]" value="{{ s.passenger_count or 1 }}"></td>
-            <td class="row-actions">
-              <button type="button" class="row-move row-up" title="Monter">&#9650;</button>
-              <button type="button" class="row-move row-down" title="Descendre">&#9660;</button>
-              <button type="button" class="row-remove" title="Supprimer">&times;</button>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      <button type="button" id="add-stop-row" class="btn btn--secondary btn--sm add-row-btn">+ Ajouter un arrêt</button>
-      <div class="hint" style="margin-top:8px;">Voyageurs : si tous convergent vers un seul arrêt
-        (une ou plusieurs prises en charge pour une dépose, ou l'inverse), cet arrêt-là porte
-        automatiquement la somme des autres et n'est pas saisissable.<br>
-        Adresse : les adresses prédéfinies (menu Adresses) passent en tête des suggestions.
-        Choisie, l'une d'elles remplit Ville et Adresse — un nom « Ville - Lieu » se coupe au « - » —
-        et, comme pour « Dépôt KENT », Google Maps, TomTom et Waze reçoivent ses coordonnées GPS.<br>
-        📍 : poser le point GPS de l'arrêt sur une carte. La Ville et l'Adresse deviennent un libellé
-        libre, qui n'est plus cherché : Google Maps, TomTom et Waze reçoivent le point.<br>
-        Astuce : entrez d'abord la prise en charge puis les dépose (ou l'inverse), dans l'ordre chronologique — c'est ce qui alimente le tableau "Trajet" de l'OM ci-dessous via le bouton de génération.</div>
+      <div id="bc-list">
+        {% for stops in (mission.stops | stops_by_bc) or [[]] %}
+        {{ bc_block(stops, loop.index, loop.length) }}
+        {% endfor %}
+      </div>
+      <div class="btn-row bc-actions">
+        <button type="button" id="add-bc" class="btn btn--secondary btn--sm"
+                title="Un autre Billet Collectif pour la même mission">+ Ajouter un BC</button>
+        <button type="button" id="add-return-bc" class="btn btn--secondary btn--sm"
+                title="Un BC avec les arrêts du précédent dans l'ordre inverse, heures à saisir">↩ Ajouter le BC retour</button>
+      </div>
     </div>
 
     <div class="card">
@@ -467,33 +488,8 @@
 
   {{ linked_missions_overlays() }}
 
-  <template id="stop-row-template">
-    <tr>
-      <td>
-        <select name="stop_type[]">
-          <option value="prise_en_charge" selected>Prise en charge</option>
-          <option value="depose">Dépose</option>
-        </select>
-      </td>
-      <td><input type="date" name="stop_date[]" value="{{ mission.mission_date or '' }}"></td>
-      <td><input type="text" name="stop_time[]" placeholder="13:00" data-time></td>
-      <td><input type="text" name="stop_city[]"></td>
-      <td>
-        <div class="stop-address">
-          <input type="text" name="stop_address[]">
-          <button type="button" class="stop-point-btn" aria-label="Point GPS de l'arrêt"
-                  title="Poser le point GPS de l'arrêt sur une carte">📍</button>
-        </div>
-        <input type="hidden" name="stop_point[]" value="">
-      </td>
-      <td><input type="number" min="1" name="stop_passenger_count[]" value="1"></td>
-      <td class="row-actions">
-              <button type="button" class="row-move row-up" title="Monter">&#9650;</button>
-              <button type="button" class="row-move row-down" title="Descendre">&#9660;</button>
-              <button type="button" class="row-remove" title="Supprimer">&times;</button>
-            </td>
-    </tr>
-  </template>
+  <template id="stop-row-template">{{ stop_row({}, 1) }}</template>
+  <template id="bc-block-template">{{ bc_block([], 1, 1) }}</template>
 
   <template id="leg-row-template">
     <tr>
@@ -554,6 +550,9 @@
      estimations (lues par mission_form.js, maps_links.js, route_estimate.js). #}
   {% include "_places.html" %}
   <script src="{{ url_for('static', filename='js/address_autocomplete.js') }}"></script>
+  {# Les blocs de Billet Collectif (KentBcs) : après places.js, dont il se
+     sert, et avant les scripts qui en lisent les arrêts. #}
+  <script src="{{ url_for('static', filename='js/bc_blocks.js') }}"></script>
   {# Fenêtre du bouton 📍 des arrêts, et son script : après places.js et
      l'autocomplétion, dont il se sert dès son chargement. #}
   {% from "missions/_stop_point_dialog.html" import stop_point_dialog %}

@@ -11,10 +11,10 @@ from datetime import datetime, date
 from app.config import PAUSE_LABELS, PINNED_CLIENT_NAME
 from app.db import get_db
 from app.utils import (FLIGHT_ARRIVAL, FLIGHT_DEPARTURE, FLIGHT_DIRECTIONS, _fold,
-                       airport_pause_label, flight_direction_from_name, is_airport,
-                       legs_time_summary, now_paris, opposite_flight_direction, parse_iso_date,
-                       place_airport_pause, reschedule_stops, retime_legs_from_stops,
-                       stop_place_label)
+                       airport_pause_label, chronological_stops, flight_direction_from_name,
+                       is_airport, legs_time_summary, now_paris, opposite_flight_direction,
+                       parse_iso_date, place_airport_pause, renumber_bcs, reschedule_stops,
+                       retime_legs_from_stops, stop_place_label, stops_by_bc)
 
 
 def row_to_dict(row):
@@ -717,7 +717,7 @@ def attach_legs(missions):
 
 def attach_stops(missions):
     """Complète chaque mission de `missions` avec ses arrêts (`m['stops']`,
-    type et heure seulement, dans l'ordre du Billet Collectif), en une seule
+    de quoi les mettre dans l'ordre de passage seulement), en une seule
     requête IN comme attach_legs — pour les heures de prise en charge et de
     dépose du planning."""
     if not missions:
@@ -726,7 +726,7 @@ def attach_stops(missions):
     with get_db() as db:
         placeholders = ",".join(["?"] * len(ids))
         stops = rows_to_dicts(db.execute(
-            f"""SELECT mission_id, stop_type, stop_time FROM mission_stops
+            f"""SELECT mission_id, stop_type, stop_date, stop_time, bc_number FROM mission_stops
                 WHERE mission_id IN ({placeholders}) ORDER BY mission_id, position""",
             ids,
         ).fetchall())
@@ -930,7 +930,7 @@ def _copy_stop(s):
     return {"stop_type": s["stop_type"], "stop_date": s["stop_date"], "stop_time": s["stop_time"],
             "address": s["address"], "city": s["city"], "passenger_count": s["passenger_count"],
             "passenger_name": s["passenger_name"], "passenger_phone": s["passenger_phone"],
-            "booking_ref": s["booking_ref"],
+            "booking_ref": s["booking_ref"], "bc_number": s.get("bc_number") or 1,
             "latitude": s.get("latitude"), "longitude": s.get("longitude")}
 
 
@@ -1001,19 +1001,19 @@ def set_mission_flight_route(mission_id, route):
 def mission_flight_direction(mission):
     """Sens du vol d'une mission : celui qui est enregistré, à défaut celui
     de la lettre A/R de son nom (A = décollage, R = atterrissage), à défaut
-    celui de ses arrêts (premier arrêt à l'aéroport : atterrissage ; dernier :
-    décollage). None si rien ne le dit."""
+    celui de ses arrêts, BC par BC (premier arrêt à l'aéroport : atterrissage ;
+    dernier : décollage). None si rien ne le dit."""
     direction = mission.get("flight_direction")
     if direction in FLIGHT_DIRECTIONS:
         return direction
     direction = flight_direction_from_name(mission.get("mission_name"))
     if direction:
         return direction
-    stops = mission.get("stops") or []
-    if stops and stop_is_airport(stops[0]):
-        return FLIGHT_ARRIVAL
-    if stops and stop_is_airport(stops[-1]):
-        return FLIGHT_DEPARTURE
+    for stops in stops_by_bc(mission.get("stops")):
+        if stop_is_airport(stops[0]):
+            return FLIGHT_ARRIVAL
+        if stop_is_airport(stops[-1]):
+            return FLIGHT_DEPARTURE
     return None
 
 
@@ -1028,16 +1028,12 @@ _PARIS_AIRPORTS = (
 
 def mission_airport(mission, direction=None):
     """Aéroport de Paris de la mission (« CDG », « ORY », « BVA ») : celui du
-    premier arrêt pour un atterrissage, du dernier pour un décollage, à
-    défaut le premier des deux qui en nomme un. None sinon."""
+    premier arrêt d'un BC pour un atterrissage, du dernier pour un décollage,
+    à défaut le premier des deux qui en nomme un. None sinon."""
     from app.places import find_place  # import local : app.places importe repo
-    stops = mission.get("stops") or []
-    if not stops:
-        return None
     direction = direction or mission_flight_direction(mission)
-    ordered = ([stops[0]] if direction == FLIGHT_ARRIVAL else
-               [stops[-1]] if direction == FLIGHT_DEPARTURE else [stops[0], stops[-1]])
-    for stop in ordered:
+    ends = {FLIGHT_ARRIVAL: (0,), FLIGHT_DEPARTURE: (-1,)}.get(direction, (0, -1))
+    for stop in [stops[end] for stops in stops_by_bc(mission.get("stops")) for end in ends]:
         label = stop_place_label(stop)
         known = find_place(label) or find_place(stop.get("address") or "")
         text = _fold(" ".join([label, known["address"] if known else ""]))
@@ -1061,7 +1057,10 @@ def create_return_mission(mission_id, start_date=None, start_time=None):
     (retime_legs_from_stops), et non décalées : les trajets du retour sont
     ceux de l'aller pris à l'envers, leurs heures d'origine ne veulent plus
     rien dire dans ce sens-là. Le résultat est celui qu'aurait donné le
-    bouton « Générer les trajets depuis les arrêts » du formulaire."""
+    bouton « Générer les trajets depuis les arrêts » du formulaire.
+
+    Plusieurs Billets Collectifs : la mission entière est prise à l'envers,
+    le dernier BC devient le premier."""
     src = get_mission(mission_id)
     if not src:
         return None
@@ -1075,7 +1074,7 @@ def create_return_mission(mission_id, start_date=None, start_time=None):
                                 or opposite_flight_direction(src.get("flight_direction")))
     data["legs"] = [_reverse_leg(l) for l in reversed(src["legs"])]
     data["stops"] = [_copy_stop(s) | {"stop_type": _STOP_TYPE_SWAP.get(s["stop_type"], s["stop_type"])}
-                      for s in reversed(src["stops"])]
+                      for s in reversed(chronological_stops(src["stops"]))]
     if reschedule_stops(data["stops"], start_date, start_time) is not None:
         data["mission_date"] = parse_iso_date(start_date).isoformat()
     # Recalé même sans date saisie : dans les deux cas les arrêts sont la
@@ -1084,6 +1083,7 @@ def create_return_mission(mission_id, start_date=None, start_time=None):
     # L'attente des clients suit la prise en charge à l'aéroport, pas la
     # dépose : elle change de place avec le sens.
     place_airport_pause(data["legs"], data["stops"], stop_is_airport, airport_pause_label(PAUSE_LABELS))
+    data["stops"] = renumber_bcs(data["stops"])
     # L'aller et son retour sont liés d'office (section « Missions liées »).
     data["linked_mission_ids"] = [mission_id]
     return create_mission(data)
@@ -1151,11 +1151,11 @@ def _replace_stops(db, mission_id, stops):
         db.execute(
             """INSERT INTO mission_stops (mission_id, position, stop_type, stop_date, stop_time,
                address, city, passenger_count, passenger_name, passenger_phone, booking_ref,
-               latitude, longitude)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               bc_number, latitude, longitude)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (mission_id, i, stop["stop_type"], stop["stop_date"], stop["stop_time"], stop["address"],
              stop.get("city"), stop.get("passenger_count") or 1, stop.get("passenger_name"),
-             stop.get("passenger_phone"), stop.get("booking_ref"),
+             stop.get("passenger_phone"), stop.get("booking_ref"), stop.get("bc_number") or 1,
              stop.get("latitude"), stop.get("longitude")),
         )
 

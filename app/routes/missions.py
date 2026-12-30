@@ -31,8 +31,8 @@ from app.utils import (
     balance_passenger_counts, day_label, fmt_date_full, fmt_date_long, fmt_date_short,
     fmt_hours_minutes, fmt_time, is_depot, is_valid_time, join_place, legs_distance_summary,
     legs_time_summary, normalize_flight_number, normalize_time, now_paris, parse_iso_date,
-    place_line, service_time_range, shuttle_number, split_emails, split_known_city,
-    stop_place_label,
+    place_line, renumber_bcs, service_time_range, shuttle_number, split_emails,
+    split_known_city, stop_place_label, stops_by_bc,
 )
 
 bp = Blueprint("missions", __name__, url_prefix="/missions")
@@ -145,6 +145,8 @@ def _parse_stops(form):
     refs = form.getlist("stop_booking_ref[]")
     # Point posé sur la carte (stop_point.js), un champ par ligne d'arrêt.
     points = form.getlist("stop_point[]")
+    # Billet Collectif de la ligne : les BC se suivent dans la page.
+    bcs = form.getlist("stop_bc[]")
     n = len(addresses)
     stops = []
     for i in range(n):
@@ -163,10 +165,12 @@ def _parse_stops(form):
             "passenger_name": _at(names, i).strip() or None,
             "passenger_phone": _at(phones, i).strip() or None,
             "booking_ref": _at(refs, i).strip() or None,
+            "bc_number": int(bc) if (bc := _at(bcs, i)).isdigit() else 1,
             "latitude": lat,
             "longitude": lng,
         })
-    return stops
+    # Un BC resté vide ne laisse pas de trou dans la numérotation.
+    return renumber_bcs(stops)
 
 
 def _mission_form_to_data(form):
@@ -211,10 +215,11 @@ def _mission_form_to_data(form):
     stops = _parse_stops(form)
     for s in stops:
         s["stop_date"] = s["stop_date"] or data["mission_date"]
-    # L'arrêt qui regroupe tous les voyageurs porte la somme des autres.
-    # Le formulaire le calcule déjà en direct (champ en lecture seule) ;
-    # on le refait ici pour que la règle tienne aussi sans JavaScript.
-    balance_passenger_counts(stops)
+    # Dans chaque BC, l'arrêt qui regroupe tous les voyageurs porte la somme
+    # des autres. Le formulaire le calcule déjà en direct (champ en lecture
+    # seule) ; on le refait ici pour que la règle tienne aussi sans JavaScript.
+    for bc_stops in stops_by_bc(stops):
+        balance_passenger_counts(bc_stops)
     data["legs"] = _parse_legs(form)
     data["stops"] = stops
     data["linked_mission_ids"] = _parse_ids(form.getlist("linked_mission_ids[]"))
@@ -617,18 +622,24 @@ def _billing_summary(mission):
 
     Le sens est déduit des arrêts : une dépose unique = aller (on ramasse
     puis on dépose tout le monde au même endroit), une prise en charge
-    unique = retour."""
-    stops = mission.get("stops") or []
+    unique = retour. Un bloc par Billet Collectif ; celui qui repart d'où le
+    précédent est arrivé est son retour."""
+    blocks, before, direction = [], None, None
+    for stops in stops_by_bc(mission.get("stops")) or [[]]:
+        n_pickup = sum(1 for s in stops if s["stop_type"] == "prise_en_charge")
+        n_dropoff = len(stops) - n_pickup
+        if before and n_pickup == n_dropoff and stop_place_label(stops[0]) == stop_place_label(before[-1]):
+            direction = "Retour" if direction == "Aller" else "Aller"
+        else:
+            direction = "Aller" if n_pickup >= n_dropoff else "Retour"
+        day = (stops[0]["stop_date"] if before else None) or mission["mission_date"]
+        blocks.append(_billing_block(mission, stops, direction, day))
+        before = stops
+    return "\n\n".join(blocks)
 
-    n_pickup = sum(1 for s in stops if s["stop_type"] == "prise_en_charge")
-    n_dropoff = len(stops) - n_pickup
-    if n_pickup == 1 and n_dropoff > 1:
-        direction = "Retour"
-    elif n_dropoff == 1 and n_pickup > 1:
-        direction = "Aller"
-    else:
-        direction = "Aller" if n_pickup >= n_dropoff else "Retour"
 
+def _billing_block(mission, stops, direction, day):
+    """Le récapitulatif d'un Billet Collectif : son en-tête et ses arrêts."""
     number = shuttle_number(mission.get("shuttle_label"))
     # Heure du 1er arrêt du Billet Collectif (pas celle de la prise de service).
     start = stops[0]["stop_time"] if stops else ""
@@ -637,7 +648,7 @@ def _billing_summary(mission):
         # plutôt qu'un « NAVETTE X » qui se retrouverait tel quel en facture.
         f"NAVETTE {number}".strip(),
         direction,
-        f"{fmt_date_long(mission['mission_date'])} {fmt_time(start)}".strip(),
+        f"{fmt_date_long(day)} {fmt_time(start)}".strip(),
     ])
 
     lines = []
@@ -1069,7 +1080,7 @@ def mission_pdf(mission_id):
 
 @bp.route("/<int:mission_id>/bc.pdf")
 def mission_bc_pdf(mission_id):
-    """Billet Collectif seul, en téléchargement (« Télécharger BC ») —
+    """Billets Collectifs seuls, en téléchargement (« Télécharger BC ») —
     le PDF complet, lui, reste sur /pdf."""
     mission = repo.get_mission(mission_id)
     if not mission:
