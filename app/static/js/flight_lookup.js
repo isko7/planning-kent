@@ -133,13 +133,14 @@
       return m ? { dir: m[1].toUpperCase() === "A" ? "departure" : "arrival", letter: m[1].toUpperCase() } : null;
     }
 
-    // Arrêts du Billet Collectif, dans l'ordre, tels qu'ils sont saisis.
-    function stops() {
-      return Array.from(document.querySelectorAll("#stops-body tr")).map((tr) => {
+    // Arrêts tels qu'ils sont saisis, dans l'ordre : une liste par Billet
+    // Collectif, sans les listes vides.
+    function stopLists() {
+      return KentBcs.blocks().map((block) => KentBcs.rowsOf(block).map((tr) => {
         const address = (tr.querySelector('[name="stop_address[]"]') || {}).value || "";
         const town = (tr.querySelector('[name="stop_city[]"]') || {}).value || "";
         return { address, city: town, label: town && address ? town + ", " + address : (town || address) };
-      }).filter((s) => s.label.trim());
+      }).filter((s) => s.label.trim())).filter((list) => list.length);
     }
 
     function placeText(stop) {
@@ -148,22 +149,22 @@
     }
 
     function fromStops() {
-      const list = stops();
-      if (!list.length) return "";
-      if (AIRPORT.test(placeText(list[0]))) return "arrival";
-      if (AIRPORT.test(placeText(list[list.length - 1]))) return "departure";
+      for (const list of stopLists()) {
+        if (AIRPORT.test(placeText(list[0]))) return "arrival";
+        if (AIRPORT.test(placeText(list[list.length - 1]))) return "departure";
+      }
       return "";
     }
 
-    // Aéroport de Paris de la mission : premier arrêt pour un atterrissage,
-    // dernier pour un décollage. '' si les arrêts n'en nomment pas.
+    // Aéroport de Paris de la mission : premier arrêt d'un BC pour un
+    // atterrissage, dernier pour un décollage. '' si aucun n'en nomme.
     function airport() {
-      const list = stops();
-      if (!list.length) return "";
       const dir = current();
-      const ordered = dir === "arrival" ? [list[0]] : dir === "departure" ? [list[list.length - 1]]
-        : [list[0], list[list.length - 1]];
-      for (const stop of ordered) {
+      const ends = stopLists().flatMap((list) => {
+        const first = list[0], last = list[list.length - 1];
+        return dir === "arrival" ? [first] : dir === "departure" ? [last] : [first, last];
+      });
+      for (const stop of ends) {
         const text = placeText(stop);
         const found = PARIS_AIRPORTS.find(([, pattern]) => pattern.test(text));
         if (found) return found[0];
@@ -215,8 +216,7 @@
       render();
     }));
     if (nameInput) nameInput.addEventListener("input", follow);
-    const stopsBody = document.getElementById("stops-body");
-    if (stopsBody) stopsBody.addEventListener("change", () => { if (!manual && !fromName()) follow(); });
+    KentBcs.list.addEventListener("change", () => { if (!manual && !fromName()) follow(); });
     render();
     follow();
 

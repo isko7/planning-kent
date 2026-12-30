@@ -213,6 +213,9 @@ SCHEMA_STATEMENTS = [
         passenger_name VARCHAR(160),
         passenger_phone VARCHAR(40),
         booking_ref VARCHAR(80),
+        -- Billet Collectif de l'arrêt : une mission peut en avoir plusieurs
+        -- (un aller le matin, le retour le soir), numérotés à partir de 1.
+        bc_number INT NOT NULL DEFAULT 1,
         -- Point GPS posé à la main sur une carte (formulaire OM) : Google
         -- Maps, TomTom et Waze le reçoivent à la place du libellé, qui
         -- reste libre (voir app/places.py:MissionPlaces). NULL = aucun.
@@ -389,6 +392,7 @@ MIGRATIONS = [
     "ALTER TABLE missions ADD COLUMN flight_route VARCHAR(16) NULL",
     "ALTER TABLE mission_legs ADD COLUMN from_city VARCHAR(120) NULL",
     "ALTER TABLE mission_legs ADD COLUMN to_city VARCHAR(120) NULL",
+    "ALTER TABLE mission_stops ADD COLUMN bc_number INT NOT NULL DEFAULT 1",
 ]
 
 # Elargissements de colonnes existantes. Contrairement aux ALTER ... ADD

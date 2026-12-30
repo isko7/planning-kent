@@ -110,7 +110,8 @@ def preview_template(template_id):
     # formulaire d'édition) : aperçu du brouillon en cours, sans l'enregistrer.
     definition_html = request.form.get("definition_html") if request.method == "POST" else None
     definition_html = definition_html or tpl["definition_html"]
-    context = build_om_context(DEMO_MISSION) if tpl["type"] == "OM" else build_bc_context(DEMO_MISSION)
+    context = (build_om_context(DEMO_MISSION) if tpl["type"] == "OM"
+               else build_bc_context(DEMO_MISSION, DEMO_MISSION["stops"]))
     try:
         pdf_bytes = render_template_string(definition_html, context)
     except PdfGenerationError as e:

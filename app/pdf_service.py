@@ -1,6 +1,6 @@
 """
 Génération du PDF final d'une mission : OM (page 1) + pièces jointes
-positionnées + BC (dernières pages), à partir des templates HTML/Jinja2
+positionnées + BC (dernières pages, un document par Billet Collectif), à partir des templates HTML/Jinja2
 stockés en base.
 
 Pipeline :
@@ -36,7 +36,7 @@ from app.flights import ensure_flight_route, paris_aeroport_flight_url
 from app.places import SERVICE_LABEL, MissionPlaces, place_key, place_label, split_place
 from app.utils import (LEG_ARROW, WEB_LINK_STYLE, day_label, flight_label, flight_summary,
                        fmt_date_long, fmt_date_short, fmt_time, is_depot, linkify, shuttle_number,
-                       split_venue, stop_city_address)
+                       split_venue, stop_city_address, stops_by_bc)
 
 LOGO_PATH = BASE_DIR / "app" / "static" / "img" / "logo.png"
 _logo_b64_cache = None
@@ -333,9 +333,10 @@ def _bc_client(mission):
     return fields
 
 
-def build_bc_context(mission):
+def build_bc_context(mission, stops):
+    """Contexte d'un Billet Collectif : ses arrêts à lui (`stops`), le reste
+    — conducteur, motif, prix, client — est celui de la mission."""
     driver = mission["driver"]
-    stops = mission["stops"]
     stop_ctx = []
     for s in stops:
         # Ville laissée vide : elle est cherchée dans l'adresse.
@@ -369,6 +370,13 @@ def build_bc_context(mission):
 def render_template_string(source_html: str, context: dict) -> bytes:
     html = Template(source_html).render(**context)
     return render_html_to_pdf(html)
+
+
+def _render_bcs(template_html, mission):
+    """Les PDF des Billets Collectifs de la mission, dans leur ordre ; un BC
+    sans arrêt si la mission n'en a aucun."""
+    return [render_template_string(template_html, build_bc_context(mission, stops))
+            for stops in stops_by_bc(mission["stops"]) or [[]]]
 
 
 def _attachment_to_pdf_bytes(attachment) -> bytes:
@@ -405,8 +413,10 @@ def _mission_filename(mission, prefix=""):
 
 
 def generate_bc_pdf(mission_id: int):
-    """Billet Collectif seul (bouton « Télécharger BC » de la fiche) :
+    """Billets Collectifs seuls (bouton « Télécharger BC » de la fiche) :
     ni l'Ordre de Mission, ni les pièces jointes."""
+    from pypdf import PdfWriter
+
     mission = repo.get_mission(mission_id)
     if not mission:
         raise PdfGenerationError("Mission introuvable")
@@ -416,8 +426,16 @@ def generate_bc_pdf(mission_id: int):
     )
     if not bc_template:
         raise PdfGenerationError("Aucun template actif pour le BC (voir Réglages > Templates)")
-    pdf_bytes = render_template_string(bc_template["definition_html"], build_bc_context(mission))
-    return pdf_bytes, _mission_filename(mission, prefix="BC_")
+    bc_pdfs = _render_bcs(bc_template["definition_html"], mission)
+    filename = _mission_filename(mission, prefix="BC_")
+    if len(bc_pdfs) == 1:
+        return bc_pdfs[0], filename
+    writer = PdfWriter()
+    for bc_pdf in bc_pdfs:
+        writer.append(BytesIO(bc_pdf))
+    buf = BytesIO()
+    writer.write(buf)
+    return buf.getvalue(), filename
 
 
 def generate_mission_pdf(mission_id: int):
@@ -441,11 +459,11 @@ def generate_mission_pdf(mission_id: int):
 
     om_pdf = render_template_string(om_template["definition_html"],
                                     _om_context(om_template["definition_html"], mission))
-    bc_pdf = render_template_string(bc_template["definition_html"], build_bc_context(mission))
+    bc_pdfs = _render_bcs(bc_template["definition_html"], mission)
 
     writer = PdfWriter()
     om_pages = list(PdfReader(BytesIO(om_pdf)).pages)
-    bc_pages = list(PdfReader(BytesIO(bc_pdf)).pages)
+    bc_pages = [page for bc_pdf in bc_pdfs for page in PdfReader(BytesIO(bc_pdf)).pages]
 
     # Trois zones d'insertion pour les pièces jointes (voir POSITION_* dans
     # ce module, utilisées par le formulaire) : avant l'OM, entre l'OM et le

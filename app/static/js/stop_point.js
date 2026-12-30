@@ -205,8 +205,7 @@ window.KentPointPicker = (function () {
 // n'est plus cherché — ni dans les suggestions de la ligne (mission_form.js),
 // ni pour les itinéraires (app/places.py:MissionPlaces).
 (function () {
-  const body = document.getElementById("stops-body");
-  if (!body || !window.KentPointPicker) return;
+  if (!window.KentBcs || !window.KentPointPicker) return;
 
   const field = (tr, name) => tr.querySelector(`[name="${name}"]`);
   const pointOf = (tr) => KentPlaces.parsePoint(field(tr, "stop_point[]").value);
@@ -214,7 +213,7 @@ window.KentPointPicker = (function () {
   // Les arrêts — ville, adresse, point posé sur la carte —, lus dans les
   // lignes au moment où on en a besoin : liens Google Maps, estimations,
   // récap des kilomètres.
-  KentPlaces.setStops(() => Array.from(body.rows).map((tr) => {
+  KentPlaces.setStops(() => KentBcs.rows().map((tr) => {
     const point = pointOf(tr);
     return { city: field(tr, "stop_city[]").value, address: field(tr, "stop_address[]").value,
              lat: point ? point.lat : null, lng: point ? point.lng : null };
@@ -243,7 +242,7 @@ window.KentPointPicker = (function () {
       city: field(tr, "stop_city[]").value,
       label: field(tr, "stop_address[]").value,
       point,
-      near: Array.from(body.rows).filter((other) => other !== tr).map(pointOf),
+      near: KentBcs.rows().filter((other) => other !== tr).map(pointOf),
       onSave: (result) => {
         field(tr, "stop_city[]").value = result.city;
         field(tr, "stop_address[]").value = result.label;
@@ -259,15 +258,19 @@ window.KentPointPicker = (function () {
     });
   }
 
-  body.addEventListener("click", (e) => {
+  KentBcs.list.addEventListener("click", (e) => {
     const button = e.target.closest(".stop-point-btn");
     if (button) open(button.closest("tr"));
   });
   // Libellé d'un arrêt posé modifié sur la ligne : les trajets qui le citent
   // changent peut-être de point.
-  body.addEventListener("input", (e) => {
+  KentBcs.list.addEventListener("input", (e) => {
     if (!e.target.matches('[name="stop_city[]"], [name="stop_address[]"]')) return;
     if (pointOf(e.target.closest("tr"))) refreshLegs();
   });
-  Array.from(body.rows).forEach(renderButton);
+  // Au chargement, puis à chaque ligne ajoutée : celles d'un BC retour
+  // arrivent avec leur point.
+  const renderAll = () => KentBcs.rows().forEach(renderButton);
+  new MutationObserver(renderAll).observe(KentBcs.list, { childList: true, subtree: true });
+  renderAll();
 })();

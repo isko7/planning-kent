@@ -106,7 +106,7 @@
          {% if not embed %}data-pdf-preview data-pdf-title="Aperçu PDF — {{ mission.mission_name or mission.reference }}"{% endif %}>👁 Aperçu PDF</a>
       <a href="{{ url_for('missions.mission_pdf', mission_id=mission.id) }}" class="btn btn--secondary btn--sm">⬇ Télécharger PDF</a>
       <a href="{{ url_for('missions.mission_bc_pdf', mission_id=mission.id) }}" class="btn btn--secondary btn--sm"
-         title="Billet collectif seul, sans l'OM ni les pièces jointes">⬇ Télécharger BC</a>
+         title="{{ 'Billets collectifs seuls' if mission.stops | stops_by_bc | length > 1 else 'Billet collectif seul' }}, sans l'OM ni les pièces jointes">⬇ Télécharger BC</a>
     </div>
   </div>
 
@@ -220,12 +220,15 @@
   </details>
 
   <div class="card">
-    <h2>Arrêts (Billet Collectif)</h2>
-    {% if mission.stops %}
+    {% set bcs = mission.stops | stops_by_bc %}
+    <h2>{{ 'Arrêts (Billets Collectifs)' if bcs | length > 1 else 'Arrêts (Billet Collectif)' }}</h2>
+    {% if bcs %}
+    {% for stops in bcs %}
+    {% if bcs | length > 1 %}<h3 class="bc-title">Billet Collectif {{ loop.index }}</h3>{% endif %}
     <table class="data-table">
       <thead><tr><th></th><th>Date</th><th>Heure</th><th>Adresse</th><th>Voyageurs</th></tr></thead>
       <tbody>
-        {% for s in mission.stops %}
+        {% for s in stops %}
         <tr>
           <td>{{ 'Prise en charge' if s.stop_type == 'prise_en_charge' else 'Dépose' }}</td>
           <td>{{ s.stop_date | fmt_date_short }}</td>
@@ -243,6 +246,7 @@
         {% endfor %}
       </tbody>
     </table>
+    {% endfor %}
     {% else %}
     <div class="empty-state">Aucun arrêt renseigné.{% if is_admin %} <a href="{{ url_for('missions.edit_mission', mission_id=mission.id) }}">Ajouter des arrêts</a>{% endif %}</div>
     {% endif %}

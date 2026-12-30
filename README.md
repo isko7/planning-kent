@@ -295,6 +295,17 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   l'aller (les trajets, eux, restent à revoir — « Générer les trajets depuis
   les arrêts » les refait). Le formulaire propose la même chose d'un coup
   avec « Enregistrer et créer le retour ».
+- **Plusieurs Billets Collectifs** sur un même OM (`bc_blocks.js`) : « + Ajouter
+  un BC » ouvre un second bloc d'arrêts, et « ↩ Ajouter le BC retour » le
+  remplit des arrêts du précédent dans l'ordre inverse, heures à saisir — un
+  aller le matin, le retour le soir. Le total des voyageurs se calcule dans
+  chaque BC. « Générer les trajets » lit **tous les BC à la fois**, dans l'ordre
+  des heures (un BC après l'autre s'ils n'en ont pas) ; entre deux arrêts au
+  même endroit, le car attend : une ligne de pause va de l'un à l'autre, et
+  deux BC pris ou déposés ensemble ne font qu'un passage. Le PDF compte un
+  Billet Collectif par BC ; client, motif, prix et date d'émission sont ceux de
+  la mission. Planning, sens du vol, récap de facturation, duplication et
+  retour tiennent compte de tous les BC.
 - **Génération PDF** : un seul PDF = **OM + pièces jointes + BC**, fusionnés.
   Pièces jointes (PDF/PNG/JPG) insérables avant l'OM, entre l'OM et le BC
   (page 2, par défaut), ou après le BC — depuis la fiche, ou dans le
@@ -303,7 +314,8 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   flottant, pour comparer avec la page.
 - **Lecture des arrêts** (formulaire OM) : sur la page choisie d'un plan de
   ramassage / dépose joint, « Lire les arrêts de la page » remplit les
-  arrêts du BC (heure, ville, adresse, voyageurs, sens aller / retour). Le
+  arrêts du BC (heure, ville, adresse, voyageurs, sens aller / retour) — avec
+  plusieurs BC, le premier encore vide. Le
   texte du PDF est lu directement s'il en contient ; sinon (scan, PDF
   « imprimé ») la page passe par un OCR dans le navigateur (Tesseract.js,
   rien n'est envoyé ailleurs). Chaque adresse est ensuite vérifiée auprès
@@ -382,7 +394,7 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   de mission, et un œil en ouvre le PDF dans un panneau flottant. Chaque
   mission y porte deux lignes de plus : son vol, « 🛬 AF 1234 » (icône du sens
   et numéro ; l'heure est dans l'infobulle), et « 13h00 - 18h30 », l'heure de
-  la première prise en charge et de la dernière dépose du Billet Collectif
+  la première prise en charge et de la dernière dépose des Billets Collectifs
   (sans les mots, pour tenir dans un bloc) ; le flux iCalendar reprend la
   phrase du vol et « Prise en charge 13h00 - Dépose 18h30 » dans sa
   description. Les filtres sont repliés tant qu'aucun n'est actif.
@@ -625,8 +637,9 @@ mission_legs   lignes du tableau « Mission » de l'OM (+ from_latitude /
                from_longitude, to_latitude / to_longitude : points GPS du
                départ et de l'arrivée posés sur la carte ; from_city /
                to_city : leurs villes, pour ne pas les lire dans le libellé)
-mission_stops  lignes du tableau du BC (+ latitude / longitude : point GPS
-               posé sur la carte, qui remplace le libellé pour les itinéraires)
+mission_stops  lignes du tableau du BC (+ bc_number : le Billet Collectif de
+               l'arrêt, à partir de 1 ; latitude / longitude : point GPS posé
+               sur la carte, qui remplace le libellé pour les itinéraires)
 attachments    fichiers joints (contenu binaire + position d'insertion)
 email_log      historique des envois (+ message_id : l'en-tête posé à
                l'envoi, pour répondre dans le fil — voir email_service.py)

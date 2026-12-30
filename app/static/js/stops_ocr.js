@@ -508,13 +508,13 @@ window.KentStopsReader = (function () {
 })();
 
 // Formulaire OM : bouton « Lire les arrêts de la page » des pièces jointes,
-// qui remplit le tableau « Arrêts — Billet Collectif ». Fonctions reprises
-// de mission_form.js : addRow, balancePassengerCounts et la recherche
-// d'adresse (fetchAddressSuggestions, addressProvider, googleAvailable).
+// qui remplit un Billet Collectif (bc_blocks.js) : le premier encore vide,
+// à défaut le dernier. Recherche d'adresse reprise de mission_form.js
+// (fetchAddressSuggestions, addressProvider, googleAvailable).
 (function () {
   const box = document.querySelector("[data-stops-ocr]");
   const fileInput = document.getElementById("attach-file");
-  if (!box || !fileInput || !document.getElementById("stops-body")) return;
+  if (!box || !fileInput || !window.KentBcs) return;
 
   const runBtn = box.querySelector("[data-stops-ocr-run]");
   const status = box.querySelector("[data-stops-ocr-status]");
@@ -534,36 +534,19 @@ window.KentStopsReader = (function () {
     say("");
   });
 
-  // Des arrêts sont déjà saisis : on demande avant de les remplacer.
-  function confirmReplace(count) {
-    const typed = Array.from(document.getElementById("stops-body").rows).filter((tr) =>
-      ["stop_time[]", "stop_city[]", "stop_address[]"].some((name) => {
-        const field = tr.querySelector(`[name="${name}"]`);
-        return field && field.value.trim();
-      }));
-    return !typed.length
-      || confirm(`Remplacer les ${typed.length} arrêt(s) déjà saisi(s) par les ${count} arrêts lus sur la page ?`);
+  // Le BC à remplir : le premier sans arrêt saisi, à défaut le dernier.
+  function targetBlock() {
+    const blocks = KentBcs.blocks();
+    return blocks.find((block) => !KentBcs.filledRows(block).length) || blocks[blocks.length - 1];
   }
 
-  function fillStops(stops) {
-    const body = document.getElementById("stops-body");
-    body.replaceChildren();
-    for (const s of stops) {
-      addRow("stops-body", "stop-row-template");
-      const tr = body.lastElementChild;
-      const set = (name, value) => {
-        const field = tr.querySelector(`[name="${name}"]`);
-        if (field && value != null && value !== "") field.value = value;
-      };
-      set("stop_type[]", s.type);
-      set("stop_date[]", s.date);
-      set("stop_time[]", s.time);
-      set("stop_city[]", s.city);
-      set("stop_address[]", s.address);
-      set("stop_passenger_count[]", s.count);
-    }
-    // L'arrêt de rendez-vous porte la somme des autres (règle du formulaire).
-    balancePassengerCounts();
+  // Des arrêts y sont déjà saisis : on demande avant de les remplacer.
+  function confirmReplace(block, count) {
+    const typed = KentBcs.filledRows(block).length;
+    const blocks = KentBcs.blocks();
+    const which = blocks.length > 1 ? ` du Billet Collectif ${blocks.indexOf(block) + 1}` : "";
+    return !typed
+      || confirm(`Remplacer les ${typed} arrêt(s) déjà saisi(s)${which} par les ${count} arrêts lus sur la page ?`);
   }
 
   runBtn.addEventListener("click", async () => {
@@ -582,13 +565,15 @@ window.KentStopsReader = (function () {
         say("Aucun arrêt reconnu sur cette page.", true);
         return;
       }
-      if (!confirmReplace(stops.length)) {
+      const block = targetBlock();
+      if (!confirmReplace(block, stops.length)) {
         say("");
         return;
       }
       say(`Vérification des adresses auprès de ${providerName()}…`);
       const confirmed = await KentStopsReader.verify(stops, fetchAddressSuggestions);
-      fillStops(stops);
+      // L'arrêt de rendez-vous porte la somme des autres (règle du formulaire).
+      KentBcs.fill(block, stops);
       // Mission encore sans date, sans nom, sans numéro de navette : ceux
       // du plan (jamais écrasés sinon).
       if (!missionDate.value && date) missionDate.value = date;
@@ -601,7 +586,7 @@ window.KentStopsReader = (function () {
       const s = confirmed > 1 ? "s" : "";
       say(`${stops.length} arrêts ajoutés, ${confirmed} adresse${s} confirmée${s} par ${providerName()}`
           + " — vérifiez-les dans « Arrêts — Billet Collectif ».");
-      document.getElementById("stops-table").scrollIntoView({ behavior: "smooth", block: "start" });
+      block.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (e) {
       say("Lecture impossible : " + e.message, true);
     } finally {

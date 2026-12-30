@@ -1,6 +1,6 @@
 // Gestion des lignes dynamiques du formulaire "Ordre de mission" :
-// tableau des trajets (OM) et tableau des arrêts (BC), + un bouton
-// pratique pour pré-remplir les trajets à partir des arrêts saisis.
+// tableau des trajets (OM), + un bouton pratique pour pré-remplir les trajets
+// à partir des arrêts saisis (bc_blocks.js).
 
 const DEPOT = "Dépôt KENT";
 const ARROW = " → ";
@@ -883,49 +883,6 @@ function initNewClient() {
 }
 
 // ---------------------------------------------------- génération legs
-// Voyageurs des arrêts (Billet Collectif) : quand tous les voyageurs
-// convergent vers un seul arrêt, celui-ci porte la somme des autres —
-// y compris avec une seule prise en charge et une seule dépose, où la
-// dépose reprend simplement le compte de la prise en charge.
-// Même règle que côté serveur (app/utils.py:balance_passenger_counts), pour
-// que le champ se mette à jour sous les yeux de la personne qui saisit.
-function balancePassengerCounts() {
-  const rows = Array.from(document.querySelectorAll("#stops-body tr"));
-  const of = (tr) => ({
-    type: tr.querySelector('[name="stop_type[]"]'),
-    count: tr.querySelector('[name="stop_passenger_count[]"]'),
-  });
-  const cells = rows.map(of).filter((c) => c.type && c.count);
-  const pickups = cells.filter((c) => c.type.value === "prise_en_charge");
-  const dropoffs = cells.filter((c) => c.type.value === "depose");
-
-  // On repart d'une ardoise propre : la configuration a pu changer.
-  cells.forEach((c) => {
-    c.count.readOnly = false;
-    c.count.classList.remove("is-computed");
-    c.count.removeAttribute("title");
-  });
-
-  let aggregated = null;
-  let sources = null;
-  if (dropoffs.length === 1 && pickups.length >= 1) {
-    aggregated = dropoffs[0];
-    sources = pickups;
-  } else if (pickups.length === 1 && dropoffs.length >= 2) {
-    aggregated = pickups[0];
-    sources = dropoffs;
-  } else {
-    return; // N <-> N : rien d'évident à déduire, on laisse saisir.
-  }
-
-  const total = sources.reduce(
-    (sum, c) => sum + (parseInt(c.count.value, 10) || 0), 0);
-  aggregated.count.value = total;
-  aggregated.count.readOnly = true;
-  aggregated.count.classList.add("is-computed");
-  aggregated.count.title = "Calculé : somme des autres arrêts.";
-}
-
 // Un aéroport : le libellé de l'arrêt le nomme, ou l'adresse de l'adresse
 // prédéfinie qu'il cite. Même règle que utils.is_airport côté serveur.
 const AIRPORT = /\b(aeroport|airport|aerogare|cdg|orly)\b/;
@@ -942,16 +899,12 @@ function airportPauseLabel() {
   return labels.find((text) => foldPlace(text).includes("attente")) || labels[0] || "Pause + Attente Clients";
 }
 
-// `withTimes` faux : les mêmes trajets, heures de début et de fin laissées
-// vides (bouton « … sans les heures »).
+// Les trajets de la mission, tirés des arrêts de tous les Billets Collectifs
+// dans leur ordre de passage (KentBcs.tripStops). `withTimes` faux : les mêmes
+// trajets, heures de début et de fin laissées vides (bouton « … sans les
+// heures »).
 function generateLegsFromStops(withTimes) {
-  const stopRows = Array.from(document.querySelectorAll("#stops-body tr"));
-  const stops = stopRows.map((tr) => ({
-    time: withTimes ? tr.querySelector('[name="stop_time[]"]').value : "",
-    address: tr.querySelector('[name="stop_address[]"]').value.trim(),
-    city: tr.querySelector('[name="stop_city[]"]').value.trim(),
-  })).filter((s) => s.address || s.city);
-
+  const stops = KentBcs.tripStops();
   if (stops.length === 0) {
     alert("Ajoutez d'abord au moins un arrêt (prise en charge / dépose).");
     return;
@@ -960,9 +913,9 @@ function generateLegsFromStops(withTimes) {
   const legsBody = document.getElementById("legs-body");
   legsBody.innerHTML = "";
   const veh = defaultVehicleValue();
+  const time = (s) => (withTimes ? s.time : "");
   // Ville puis adresse ; la ville part aussi à part, avec le trajet.
-  const label = (s) => KentPlaces.stopLabel(s.city, s.address);
-  const city = (s) => KentPlaces.split(label(s)).city;
+  const city = (s) => KentPlaces.split(s.label).city;
   const first = stops[0];
   const last = stops[stops.length - 1];
 
@@ -970,29 +923,37 @@ function generateLegsFromStops(withTimes) {
     addRow("legs-body", "leg-row-template");
     fillLegRow(legsBody.lastElementChild, start, end, vehicleId, lbl, cities);
   };
+  const addWait = (start, end) => {
+    add(start, end, "pause", airportPauseLabel());
+    togglePauseLabel(legsBody.lastElementChild.querySelector('[name="leg_vehicle_id[]"]'));
+  };
 
   // Prise / fin de service : heures laissées vides, c'est le chauffeur qui
   // les renseigne (elles ne se déduisent pas des arrêts).
   add("", "", veh, `Prise de service - ${DEPOT}`);
-  add("", first.time, veh, `${DEPOT}${ARROW}${label(first)}`, ["", city(first)]);
-  // Prise en charge à l'aéroport : une pause d'attente des clients suit
-  // l'arrivée (vol, bagages). Heures à renseigner.
-  if (isAirportStop(first, label(first))) {
-    add("", "", "pause", airportPauseLabel());
-    togglePauseLabel(legsBody.lastElementChild.querySelector('[name="leg_vehicle_id[]"]'));
-  }
-  for (let i = 0; i < stops.length - 1; i++) {
-    add(stops[i].time, stops[i + 1].time, veh, `${label(stops[i])}${ARROW}${label(stops[i + 1])}`,
-        [city(stops[i]), city(stops[i + 1])]);
-  }
-  add(last.time, "", veh, `${label(last)}${ARROW}${DEPOT}`, [city(last), ""]);
+  add("", time(first), veh, `${DEPOT}${ARROW}${first.label}`, ["", city(first)]);
+  stops.forEach((stop, i) => {
+    const next = stops[i + 1];
+    // Un arrêt suivi d'un autre au même endroit (dépose le matin, reprise le
+    // soir) : le car attend sur place, d'une heure à l'autre.
+    if (stop.stays) {
+      addWait(time(stop), time(next));
+      return;
+    }
+    // Prise en charge à l'aéroport : une pause d'attente des clients suit
+    // l'arrivée (vol, bagages). Heures à renseigner.
+    const arrivesHere = i === 0 || !stops[i - 1].stays;
+    if (arrivesHere && (i === 0 || stop.opens) && isAirportStop(stop, stop.label)) addWait("", "");
+    if (next) add(time(stop), time(next), veh, `${stop.label}${ARROW}${next.label}`, [city(stop), city(next)]);
+  });
+  add(time(last), "", veh, `${last.label}${ARROW}${DEPOT}`, [city(last), ""]);
   add("", "", veh, `Fin de service - ${DEPOT}`);
 }
 
-// Répercute la date de la mission sur tous les arrêts (BC) existants,
+// Répercute la date de la mission sur tous les arrêts de tous les BC,
 // pour éviter d'avoir à la corriger ligne par ligne.
 function syncStopDates(value) {
-  document.querySelectorAll('#stops-body [name="stop_date[]"]').forEach((input) => {
+  document.querySelectorAll('#bc-list [name="stop_date[]"]').forEach((input) => {
     input.value = value;
   });
 }
@@ -1007,29 +968,6 @@ document.addEventListener("DOMContentLoaded", () => {
   if (addLegBtn) addLegBtn.addEventListener("click", () => {
     addRow("legs-body", "leg-row-template");
     scheduleLegsSummaryUpdate();
-  });
-
-  // Toute modification du tableau des arrêts (saisie, changement de type,
-  // ajout ou suppression de ligne) peut changer l'arrêt qui agrège.
-  const stopsBody = document.getElementById("stops-body");
-  if (stopsBody) {
-    ["input", "change"].forEach((evt) =>
-      stopsBody.addEventListener(evt, balancePassengerCounts));
-    new MutationObserver(balancePassengerCounts)
-      .observe(stopsBody, { childList: true });
-    balancePassengerCounts();
-  }
-
-  const addStopBtn = document.getElementById("add-stop-row");
-  if (addStopBtn) addStopBtn.addEventListener("click", () => {
-    addRow("stops-body", "stop-row-template");
-    // La date du gabarit est figée au chargement de la page (souvent vide
-    // sur une mission neuve) : on la reprend depuis le champ Date de la
-    // mission au moment de l'ajout, pour avoir la valeur à jour.
-    const tr = document.getElementById("stops-body").lastElementChild;
-    const dateInput = tr && tr.querySelector('[name="stop_date[]"]');
-    const missionDate = document.querySelector('[name="mission_date"]');
-    if (dateInput && missionDate && missionDate.value) dateInput.value = missionDate.value;
   });
 
   [["generate-legs-btn", true], ["generate-legs-no-times-btn", false]].forEach(([id, withTimes]) => {
