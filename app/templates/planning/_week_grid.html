@@ -1,6 +1,9 @@
 {# Vue Hebdo : un jour par colonne, les heures de haut en bas. Les missions
-   y sont posées par static/js/planning.js, depuis #planning-events. #}
-<div class="planning-grid" id="planning-grid" data-today="{{ today_date }}">
+   y sont posées par static/js/planning.js, depuis #planning-events. La
+   semaine se change en glissant (.cal-slider, planning_swipe.js). #}
+<div class="cal-slider" data-week="{{ monday }}" data-today="{{ today_date }}">
+<div class="cal-slider__track">
+<div class="planning-grid">
   <div class="planning-grid__row planning-grid__header">
     <div class="planning-grid__gutter"></div>
     {% for d in week_days %}
@@ -10,13 +13,13 @@
     </div>
     {% endfor %}
   </div>
-  <div class="planning-grid__row planning-grid__allday" id="planning-grid-allday">
+  <div class="planning-grid__row planning-grid__allday">
     <div class="planning-grid__gutter"></div>
     {% for d in week_days %}
     <div class="planning-grid__allday-slot" data-date="{{ d.isoformat() }}"></div>
     {% endfor %}
   </div>
-  <div class="planning-grid__scroll" id="planning-grid-scroll">
+  <div class="planning-grid__scroll">
     <div class="planning-grid__row planning-grid__body">
       <div class="planning-grid__gutter planning-grid__gutter--hours">
         {% for h in range(24) %}
@@ -32,5 +35,7 @@
       {% endfor %}
     </div>
   </div>
+</div>
+</div>
 </div>
 <script id="planning-events" type="application/json">{{ events | tojson }}</script>

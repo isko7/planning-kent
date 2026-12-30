@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+{# Écran d'ouverture : ce qu'on voit dès l'appui sur l'icône, pendant que le
+   serveur se réveille et prépare le planning. Gardé sur le téléphone par le
+   service worker (static/js/sw.js), qui demande la vraie page d'accueil au
+   même instant ; elle prend la place de cet écran à son arrivée.
+
+   Le mois en cours et ses jours, sans aucune donnée : ni nom, ni mission.
+   Même disposition que planning/index.html et planning/_month.html : à
+   l'arrivée du planning, seules les missions s'ajoutent. #}
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planning KENT — Transports KENT</title>
+  <meta name="theme-color" content="{{ theme_color }}">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  {% include "_theme.html" %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="is-opening">
+  <div class="topbar">
+    <div class="topbar__brand"><img src="{{ url_for('static', filename='img/logo.png') }}" alt="Transports KENT"></div>
+  </div>
+  <div class="opening-bar" role="progressbar" aria-label="Ouverture du planning"></div>
+
+  <div class="container container--wide" id="opening-planning" hidden aria-hidden="true">
+    <div class="planning" data-view="mois">
+      <div class="planning-head">
+        <h1>Planning</h1>
+        <div class="view-switch">
+          {% for label in views.values() %}<a{% if loop.first %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+        </div>
+        <div class="share-panel" data-admin><span class="btn btn--secondary"><span>🔗</span> <span class="share-panel__label">Partager le calendrier</span></span></div>
+      </div>
+      <div class="month-head">
+        <div class="month-head__nav">
+          <span class="month-head__arrow">‹</span>
+          <h2 id="opening-month"></h2>
+          <span class="month-head__arrow">›</span>
+        </div>
+        <span class="btn btn--secondary btn--sm">Aujourd'hui</span>
+        <div class="month-head__filter" data-admin><select disabled><option>Tous les chauffeurs</option></select></div>
+      </div>
+      <div class="cal-slider" data-month>
+        <table class="month" aria-busy="true">
+          <thead>
+            <tr>
+              <th class="month__week"><abbr>S</abbr></th>
+              {% for label in ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'] %}
+              <th{% if loop.last %} class="is-sunday"{% endif %}><abbr>{{ label }}</abbr></th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody id="opening-days"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/calendar_days.js') }}"></script>
+  <script>
+    (function () {
+      // Ce que l'accueil était la dernière fois sur cet appareil : "admin"
+      // (planning avec partage et choix du chauffeur), "chauffeur" (planning
+      // sans eux) ou rien. Un compte « plan de ramassage », ou une session
+      // expirée, n'a que la barre du haut.
+      var KEY = "kent.opening";
+      function remember(home) {
+        try {
+          if (home) localStorage.setItem(KEY, home);
+          else localStorage.removeItem(KEY);
+        } catch (e) { /* tant pis */ }
+      }
+      var home = null;
+      try { home = localStorage.getItem(KEY); } catch (e) { /* tant pis */ }
+      if (home) {
+        if (home !== "admin") document.querySelectorAll("[data-admin]").forEach(function (el) { el.remove(); });
+        var now = new Date();
+        var first = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1));
+        var today = KentDays.iso(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
+        document.getElementById("opening-month").textContent = KentDays.monthLabel(first);
+        document.getElementById("opening-days").append.apply(
+          document.getElementById("opening-days"), KentDays.monthRows(first, today));
+        document.getElementById("opening-planning").hidden = false;
+      }
+      // Le planning, rendu à cette adresse même (factory.index), remplace
+      // tout le document. Autre chose (redirection vers la connexion ou un
+      // autre accueil, erreur, pas de réseau) : le navigateur y va lui-même.
+      fetch("/?ouvert", { redirect: "manual", headers: { Accept: "text/html" } }).then(function (resp) {
+        if (resp.ok) return resp.text();
+        remember(null);
+        throw new Error("pas de planning");
+      }).then(function (html) {
+        remember(html.indexOf('class="share-panel"') > 0 ? "admin" : "chauffeur");
+        document.open();
+        document.write(html);
+        document.close();
+      }).catch(function () { location.replace("/?ouvert"); });
+    })();
+  </script>
+</body>
+</html>

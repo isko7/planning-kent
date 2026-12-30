@@ -6,6 +6,8 @@ Application installable (PWA) : ce qu'un téléphone lit pour proposer
 - /manifest.webmanifest : nom, icônes, couleurs, page de départ ;
 - /sw.js : le service worker, servi à la racine pour couvrir tout le site
   (un service worker ne contrôle que les adresses sous la sienne) ;
+- /ouverture : l'écran affiché dès l'appui sur l'icône, un calendrier sans
+  mission, pendant que le serveur se réveille ;
 - /hors-ligne : la page affichée quand le téléphone n'a pas de réseau.
 
 Publiques (app.auth.PUBLIC_BLUEPRINTS) : le téléphone les lit sans session.
@@ -13,6 +15,8 @@ Aucune donnée n'y figure, et aucune page de l'application n'est gardée en
 cache : hors ligne, on voit la page « Pas de connexion », jamais un planning
 périmé.
 """
+import hashlib
+import re
 from pathlib import Path
 
 from flask import Blueprint, Response, json, render_template, url_for
@@ -58,12 +62,26 @@ def manifest():
 
 @bp.route("/sw.js")
 def service_worker():
-    response = Response(SERVICE_WORKER.read_text(encoding="utf-8"), mimetype="text/javascript")
+    # Les pages que le téléphone garde changent (texte, ou feuille de style :
+    # son adresse porte son empreinte) : le script change avec elles, et le
+    # téléphone les relit.
+    pages = opening() + offline()
+    files = sorted(set(re.findall(r'(?:href|src)="(/static/[^"]+)"', pages)))
+    source = (SERVICE_WORKER.read_text(encoding="utf-8")
+              .replace('"kent-pwa-__VERSION__"', f'"kent-pwa-{hashlib.sha256(pages.encode("utf-8")).hexdigest()[:10]}"')
+              .replace('"__FILES__"', json.dumps(files)))
+    response = Response(source, mimetype="text/javascript")
     # Toujours revalidé : une nouvelle version du site doit remplacer
     # l'ancien service worker dès la visite suivante.
     response.headers["Cache-Control"] = "no-cache"
     response.headers["Service-Worker-Allowed"] = "/"
     return response
+
+
+@bp.route("/ouverture")
+def opening():
+    from app.routes.planning import VIEWS
+    return render_template("opening.html", theme_color=THEME_COLOR, views=VIEWS)
 
 
 @bp.route("/hors-ligne")

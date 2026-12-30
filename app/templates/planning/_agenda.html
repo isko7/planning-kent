@@ -1,4 +1,7 @@
-{# Vue Agenda : les missions de la semaine en liste, jour par jour. #}
+{# Vue Agenda : les missions de la semaine en liste, jour par jour. La
+   semaine se change en glissant (.cal-slider, planning_swipe.js). #}
+<div class="cal-slider" data-week="{{ monday }}" data-today="{{ today_date }}">
+<div class="cal-slider__track">
 <div class="planning-agenda">
   {% for d in week_days %}
   <div class="planning-agenda__day {{ 'is-today' if d.isoformat() == today_date }}">
@@ -43,4 +46,6 @@
     {% endif %}
   </div>
   {% endfor %}
+</div>
+</div>
 </div>

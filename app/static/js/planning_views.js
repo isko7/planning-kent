@@ -13,6 +13,9 @@
   if (!root || !body) return;
   const grid = window.KentPlanningGrid;
   const links = root.querySelectorAll("[data-view-link]");
+  // L'accueil du site (« / ») rend le planning sur place, sans redirection :
+  // l'adresse redevient celle du planning.
+  if (window.location.pathname === "/") window.history.replaceState(null, "", new URL(links[0].href).pathname);
 
   function withView(href, view) {
     const url = new URL(href, window.location.href);
@@ -37,10 +40,9 @@
 
   // Hebdo V2 plus large que l'écran (téléphone) : elle s'ouvre une heure
   // avant la première mission de la semaine, pas sur minuit.
-  function scrollTimeline() {
-    const scroller = document.getElementById("pv2-scroll");
-    const track = scroller && scroller.querySelector(".pv2__track");
-    if (!track || scroller.dataset.placed) return;
+  function scrollTimeline(scroller = body.querySelector(".pv2-scroll")) {
+    const track = scroller.querySelector(".pv2__track");
+    if (scroller.dataset.placed) return;
     scroller.dataset.placed = "1";
     const minute = Math.max(0, Number(scroller.dataset.firstMinute || 0) - 60);
     scroller.scrollLeft = track.getBoundingClientRect().width * minute / 1440;
@@ -88,13 +90,27 @@
   }
 
   // -------------------------------------------- changer de date, filtrer
-  function place(content, view) {
+  // Hebdo et Hebdo V2 défilent de côté quand la place manque : la semaine
+  // affichée et l'endroit où on l'a laissée.
+  function sideways() {
+    const box = Array.from(body.querySelectorAll(".planning-grid, .pv2-scroll")).find((el) => el.getClientRects().length);
+    return box && { box, week: box.closest(".cal-slider").dataset.week, left: box.scrollLeft };
+  }
+
+  // `still` : on n'a pas demandé à bouger (relecture, semaine arrivée en
+  // glissant) ; la même semaine reste au même endroit.
+  function place(content, view, still = false) {
     // La flèche qu'on vient d'activer au clavier garde la main.
     const used = body.contains(document.activeElement) && document.activeElement.rel;
+    const before = still && sideways();
     // Une copie : l'original resservira.
     body.replaceChildren(...document.importNode(content, true).childNodes);
     grid.render();
     show(view);
+    const after = before && sideways();
+    if (after && after.week === before.week && after.box.classList[0] === before.box.classList[0]) {
+      after.box.scrollLeft = before.left;
+    }
     if (used) {
       const again = Array.from(body.querySelectorAll(`a[rel="${used}"]`)).find((a) => a.getClientRects().length);
       if (again) again.focus({ preventScroll: true });
@@ -105,8 +121,9 @@
   let loading = null;  // lecture dont on attend l'affichage
 
   // `quiet` : relecture en arrière-plan, le calendrier affiché reste net.
+  // `still` : voir place().
   async function load(href, options = {}) {
-    const { push = false, quiet = false, fresh = true, view = null,
+    const { push = false, quiet = false, still = quiet, fresh = true, view = null,
             orElse = () => { window.location.href = href; } } = options;
     const mine = loading = { href, options };
     if (quiet) body.removeAttribute("aria-busy");
@@ -118,7 +135,7 @@
       // entre-temps.
       const shown = view || root.dataset.view;
       if (push) window.history.pushState(null, "", withView(href, shown));
-      place(content, shown);
+      place(content, shown, still);
     } catch (e) {
       if (loading === mine) orElse();
     } finally {
@@ -131,12 +148,12 @@
 
   // Affiche tout de suite un calendrier déjà lu, et le relit s'il date un
   // peu ; sinon va le chercher.
-  function go(href, view = root.dataset.view) {
+  function go(href, { view = root.dataset.view, still = false } = {}) {
     const page = pages.get(keyOf(href));
-    if (!page || !page.content) return load(href, { view, fresh: false, quiet: true });
+    if (!page || !page.content) return load(href, { view, still, fresh: false, quiet: true });
     loading = null;
     body.removeAttribute("aria-busy");
-    place(page.content, view);
+    place(page.content, view, still);
     if (Date.now() - page.at < FRESH) return Promise.resolve();
     return load(href, { quiet: true, orElse() {} });
   }
@@ -173,7 +190,7 @@
   // Retour ou avance du navigateur : la vue est celle de l'adresse.
   const firstView = root.dataset.view;
   window.addEventListener("popstate", () => {
-    go(window.location.href, new URLSearchParams(window.location.search).get("vue") || firstView);
+    go(window.location.href, { view: new URLSearchParams(window.location.search).get("vue") || firstView });
   });
 
   // Le calendrier d'arrivée, avant que les scripts n'y touchent.
@@ -187,17 +204,20 @@
     // ligne, le calendrier reste tel quel.
     refresh() {
       pages.clear();
-      return load(window.location.href, { orElse() {} });
+      return load(window.location.href, { still: true, orElse() {} });
     },
     read,
     // Le calendrier déjà lu pour cette adresse, ou null.
     kept(href) { const page = pages.get(keyOf(href)); return page ? page.content : null; },
-    // Va à cette adresse (historique compris).
+    // Va à cette adresse (historique compris), au bout d'un glissement : la
+    // semaine arrivée ne bouge plus.
     go(href) {
       held = null;
       window.history.pushState(null, "", href);
-      return go(href);
+      return go(href, { still: true });
     },
+    // Ouvre une frise Hebdo V2 sur sa première mission.
+    scrollTimeline,
     // Pendant un glissement, rien ne remplace le calendrier : ce qui allait
     // s'afficher attend resume().
     hold() { held = held || loading; loading = null; },

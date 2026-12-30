@@ -27,9 +27,9 @@
 {# Une ligne par semaine, une colonne par jour. Une mission est un vrai lien
    vers sa fiche (nouvel onglet au clic du milieu) ; planning_month.js
    l'ouvre dans une sous-fenêtre au clic simple. Le mois se change aussi en
-   glissant à gauche ou à droite (planning_swipe.js). #}
-<div class="month-slider" data-month="{{ month.isoformat()[:7] }}" data-today="{{ today_date }}">
-<div class="month-slider__track">
+   glissant à gauche ou à droite (.cal-slider, planning_swipe.js). #}
+<div class="cal-slider" data-month="{{ month.isoformat()[:7] }}" data-today="{{ today_date }}">
+<div class="cal-slider__track">
 <table class="month">
   <thead>
     <tr>

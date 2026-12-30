@@ -17,6 +17,7 @@ from app import create_app  # noqa: E402
 app = create_app()
 
 # Un site resté sans visite démarre à la visite suivante, qui attend : cette
-# ligne des logs Vercel dit combien, et quelle part revient à la base.
+# ligne des logs Vercel dit combien. La base se prépare pendant que le reste se
+# charge ; « attente » est ce qu'elle a coûté en plus.
 print(f"Démarrage en {1000 * (time.perf_counter() - _started):.0f} ms"
-      f" (dont base {app.config['STARTUP_DATABASE_MS']:.0f} ms)", flush=True)
+      f" ({app.config['STARTUP_DATABASE']})", flush=True)

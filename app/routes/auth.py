@@ -3,7 +3,7 @@
 
 Les comptes sont les fiches chauffeur ayant « Accès à l'application »
 (voir app/auth.py). Rien d'autre n'est exposé sans être connecté : le
-garde-fou global vit dans app/__init__.py.
+garde-fou global vit dans app/factory.py.
 """
 from urllib.parse import urlparse
 
