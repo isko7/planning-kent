@@ -663,7 +663,9 @@ actuelle est lue dans `information_schema` avant de jouer la DDL).
 
 Tout cela n'est joué qu'une fois par version du schéma : `init_db()` pose
 ensuite dans `app_settings` une marque (`schema:<empreinte>`), et les
-démarrages suivants se contentent de la lire. Sur Vercel, le site démarre à
+démarrages suivants se contentent de la lire. Deux démarrages au même moment
+peuvent se gêner pendant cette mise à jour (TiDB répond « try again later ») :
+elle est alors retentée jusqu'à trois fois, après une courte attente. Sur Vercel, le site démarre à
 la première visite après un temps sans personne : cette visite attendait
 sinon des dizaines d'allers-retours. Après une modification faite à la main
 dans la base, `/admin/init` rejoue tout sans regarder la marque. Chaque

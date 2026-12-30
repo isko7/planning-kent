@@ -17,6 +17,7 @@ couche d'accès aux données lisible et portable. Aucune requête de `repo.py`
 ne contient de `?` ou de `%` littéral, la traduction est donc sûre.
 """
 import hashlib
+import random
 import threading
 import time
 from contextlib import contextmanager
@@ -673,6 +674,16 @@ def get_db():
 
 _initialized = False
 
+# Erreurs passagères de TiDB (« try again later ») quand deux démarrages
+# mettent le schéma à jour en même temps : 8028 table modifiée par un autre
+# pendant l'instruction, 8022 validation à refaire, 9007 et 1213 deux
+# écritures en conflit.
+SCHEMA_COLLISION = (8028, 8022, 9007, 1213)
+
+# Attente avant chaque nouvelle tentative (secondes), allongée d'une part de
+# hasard : deux démarrages qui repartiraient ensemble se gêneraient encore.
+SCHEMA_RETRY_AFTER = (0.2, 0.4, 0.8)
+
 
 def _schema_mark():
     """Clé, dans app_settings, qui dit que cette version-ci du schéma est en
@@ -699,17 +710,33 @@ def init_db(force=False, report=False):
     seule requête quand le schéma est déjà à jour (_schema_ready) : tout
     rejouer demande des dizaines d'allers-retours, à chaque réveil du site.
 
+    Une collision avec un autre démarrage (SCHEMA_COLLISION) est retentée :
+    tout y est rejouable, et si l'autre a fini entre-temps, sa marque suffit.
+
     force=True (/admin/init) -> rejoue tout, sans se fier à cette marque.
     report=True -> renvoie une liste [{table, ms}] au lieu de rien, et
     n'avale pas les exceptions (utile pour /admin/init)."""
-    global _initialized
     if _initialized and not force:
         return [] if report else None
+    for wait in (*SCHEMA_RETRY_AFTER, None):
+        try:
+            timings = _install_schema(force)
+            return timings if report else None
+        except pymysql.err.MySQLError as e:
+            if wait is None or not e.args or e.args[0] not in SCHEMA_COLLISION:
+                raise
+            print(f"Schéma : collision avec un autre démarrage ({e.args[0]}), nouvelle tentative", flush=True)
+        time.sleep(wait * random.uniform(1, 2))
+
+
+def _install_schema(force):
+    """Une tentative de init_db() : ce qui a été joué, [{table, ms}]."""
+    global _initialized
     timings = []
     with _connection() as conn, conn.cursor() as cur:
         if not force and _schema_ready(cur):
             _initialized = True
-            return timings if report else None
+            return timings
         for renamed in _rename_legacy_tables(cur):
             timings.append({"migration": f"RENAME TABLE {renamed}", "ms": 0})
         for stmt in SCHEMA_STATEMENTS:
@@ -741,4 +768,4 @@ def init_db(force=False, report=False):
         if created:
             timings.append({"migration": f"{created} agences d'interim creees", "ms": 0})
     _initialized = True
-    return timings if report else None
+    return timings
