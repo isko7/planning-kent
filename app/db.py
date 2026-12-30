@@ -674,6 +674,10 @@ def get_db():
 
 _initialized = False
 
+# Vu en même temps que le schéma, d'une seule requête : un administrateur
+# peut se connecter. Faux tant qu'on ne le sait pas (voir create_app).
+admin_seen = False
+
 # Erreurs passagères de TiDB (« try again later ») quand deux démarrages
 # mettent le schéma à jour en même temps : 8028 table modifiée par un autre
 # pendant l'instruction, 8022 validation à refaire, 9007 et 1213 deux
@@ -683,6 +687,11 @@ SCHEMA_COLLISION = (8028, 8022, 9007, 1213)
 # Attente avant chaque nouvelle tentative (secondes), allongée d'une part de
 # hasard : deux démarrages qui repartiraient ensemble se gêneraient encore.
 SCHEMA_RETRY_AFTER = (0.2, 0.4, 0.8)
+
+
+# Administrateurs réellement capables de se connecter.
+COUNT_ADMINS = """SELECT COUNT(*) FROM crew
+                  WHERE is_admin = 1 AND can_login = 1 AND active = 1 AND password_hash IS NOT NULL"""
 
 
 def _schema_mark():
@@ -697,11 +706,64 @@ def _schema_mark():
 
 
 def _schema_ready(cur):
+    global admin_seen
     try:
-        cur.execute("SELECT 1 FROM app_settings WHERE setting_key = %s", (_schema_mark(),))
-    except pymysql.err.ProgrammingError:  # base neuve : pas encore de table
+        cur.execute(
+            f"""SELECT (SELECT COUNT(*) FROM app_settings WHERE setting_key = %s) AS ready,
+                       ({COUNT_ADMINS}) AS admins""", (_schema_mark(),))
+    except (pymysql.err.ProgrammingError, pymysql.err.OperationalError) as e:
+        # Base neuve ou d'avant ces tables et colonnes.
+        if e.args[0] not in (1146, 1054):
+            raise
         return False
-    return cur.fetchone() is not None
+    row = cur.fetchone()
+    admin_seen = bool(row["ready"] and row["admins"])
+    return bool(row["ready"])
+
+
+class _EarlyStart(threading.Thread):
+    """Connexion à la base et vérification du schéma pendant que le reste de
+    l'application se charge : au réveil du site, les deux attentes n'en font
+    plus qu'une."""
+
+    def __init__(self):
+        super().__init__(name="base", daemon=True)
+        self.error = None
+        self.connect_ms = self.check_ms = 0
+
+    def run(self):
+        started = time.perf_counter()
+        try:
+            with _connection():
+                self.connect_ms = 1000 * (time.perf_counter() - started)
+            init_db()
+        except Exception as e:  # rendue par wait()
+            self.error = e
+        self.check_ms = 1000 * (time.perf_counter() - started) - self.connect_ms
+
+
+_early = None
+
+
+def start_early():
+    global _early
+    if not _initialized and _early is None:
+        _early = _EarlyStart()
+        _early.start()
+
+
+def wait_early():
+    """Attend la fin de start_early() et renvoie ses durées, (connexion,
+    vérification) en ms. Lève l'erreur rencontrée, s'il y en a une."""
+    global _early
+    early, _early = _early, None
+    if early is None:
+        init_db()
+        return 0, 0
+    early.join()
+    if early.error:
+        raise early.error
+    return early.connect_ms, early.check_ms
 
 
 def init_db(force=False, report=False):

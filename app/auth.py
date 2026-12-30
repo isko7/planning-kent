@@ -348,7 +348,7 @@ def wants_json():
 
 def admin_required(view):
     """Garde-fou explicite, en complément du contrôle central de
-    app/__init__.py (qui refuse déjà tout ce qui n'est pas dans
+    app/factory.py (qui refuse déjà tout ce qui n'est pas dans
     DRIVER_ENDPOINTS à un chauffeur non administrateur)."""
     @wraps(view)
     def wrapper(*args, **kwargs):
@@ -360,7 +360,7 @@ def admin_required(view):
 
 def login_required(view):
     """Garde-fou explicite. L'application protège déjà toutes les routes
-    via `before_request` (voir app/__init__.py) ; ce décorateur reste utile
+    via `before_request` (voir app/factory.py) ; ce décorateur reste utile
     pour une route ajoutée hors de ce circuit."""
     @wraps(view)
     def wrapper(*args, **kwargs):

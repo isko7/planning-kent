@@ -9,7 +9,7 @@ là pour découpler les templates du pilote.
 import re
 from datetime import datetime, date
 from app.config import PAUSE_LABELS, PINNED_CLIENT_NAME
-from app.db import get_db
+from app.db import COUNT_ADMINS, get_db
 from app.utils import (FLIGHT_ARRIVAL, FLIGHT_DEPARTURE, FLIGHT_DIRECTIONS, _fold,
                        airport_pause_label, chronological_stops, flight_direction_from_name,
                        is_airport, legs_time_summary, now_paris, opposite_flight_direction,
@@ -175,12 +175,7 @@ def count_admins():
     le retrait du dernier d'entre eux (plus personne ne pourrait gérer les
     accès, ni même rouvrir le sien)."""
     with get_db() as db:
-        row = db.execute(
-            """SELECT COUNT(*) AS n FROM crew
-               WHERE is_admin = 1 AND can_login = 1 AND active = 1
-               AND password_hash IS NOT NULL"""
-        ).fetchone()
-        return int(row["n"]) if row else 0
+        return int(db.execute(f"SELECT ({COUNT_ADMINS}) AS n").fetchone()["n"])
 
 
 def set_password(driver_id, password_hash, must_change=False):
@@ -243,7 +238,7 @@ def delete_vehicle(vehicle_id):
 def count_vehicles_ct_due(deadline):
     """Nombre de véhicules dont le contrôle technique arrive à échéance au
     plus tard le `deadline` ('YYYY-MM-DD'), retards compris : c'est la
-    pastille rouge du menu Véhicules (voir app/__init__.py). Les véhicules
+    pastille rouge du menu Véhicules (voir app/factory.py). Les véhicules
     inactifs comptent aussi — la liste les signale de la même façon."""
     with get_db() as db:
         row = db.execute(

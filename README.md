@@ -359,7 +359,16 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   recharger la page, y revenir depuis une mission ou envoyer le lien redonne
   le même écran. Les anciennes adresses `/planning/mois` et `/planning/v2`
   y mènent. Un chauffeur ne voit que ses missions. Coloré par chauffeur
-  (couleur personnalisable sur la fiche chauffeur).
+  (couleur personnalisable sur la fiche chauffeur). Dans toutes les vues,
+  **« \* » signale un brouillon**.
+
+  Le mois ou la semaine se change **en glissant à gauche ou à droite**, au
+  doigt ou à la souris (`planning_swipe.js`) : le calendrier suit le geste, et
+  les flèches jouent la même animation. Les deux voisins sont lus d'avance,
+  l'un après l'autre ; passé une minute, un calendrier gardé s'affiche tout de
+  suite et est relu en arrière-plan. Hebdo et Hebdo V2, plus larges qu'un
+  téléphone, défilent d'abord de côté : arrivé au bout, le geste suivant
+  change de semaine.
   - **Mensuel** : une ligne par semaine (numérotée), une colonne par jour, et
     pour chaque mission **son nom seul**, sans heures ; les missions d'un jour
     suivent l'ordre des prises de service, et une mission de nuit figure au
@@ -367,11 +376,6 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
     **sous-fenêtre** sans quitter le mois (panneau flottant,
     `planning_month.js`), un clic ailleurs dans le jour en donne la liste. Une
     mission modifiée dans la sous-fenêtre est mise à jour aussitôt.
-    Le mois se change **en glissant à gauche ou à droite**, au doigt ou à la
-    souris (`planning_swipe.js`) : il suit le geste, et les flèches jouent la
-    même animation. Les deux mois voisins sont lus d'avance, l'un après
-    l'autre ; passé une minute, un mois gardé s'affiche tout de suite et est
-    relu en arrière-plan.
   - **Hebdo** : la grille horaire, un jour par colonne. La largeur d'un jour
     s'ajuste en tirant le bord de son en-tête (au doigt comme à la souris) ;
     les colonnes reprennent des largeurs égales au changement de semaine, ou
@@ -667,9 +671,12 @@ démarrages suivants se contentent de la lire. Deux démarrages au même moment
 peuvent se gêner pendant cette mise à jour (TiDB répond « try again later ») :
 elle est alors retentée jusqu'à trois fois, après une courte attente. Sur Vercel, le site démarre à
 la première visite après un temps sans personne : cette visite attendait
-sinon des dizaines d'allers-retours. Après une modification faite à la main
+sinon des dizaines d'allers-retours. Elle n'attend pas non plus la base puis
+le reste : la connexion s'ouvre pendant que l'application se charge
+(`app/__init__.py`, `db.start_early`). Après une modification faite à la main
 dans la base, `/admin/init` rejoue tout sans regarder la marque. Chaque
-démarrage écrit sa durée dans les logs (« Démarrage en … ms »).
+démarrage écrit sa durée dans les logs (« Démarrage en … ms ») et ce que la
+base y a ajouté (« attente »).
 
 ---
 
@@ -893,8 +900,13 @@ connexion qu'après une absence plus longue, après **Se déconnecter**, ou
 quand un administrateur retire l'accès ou réinitialise le mot de passe
 (coupure immédiate, comme sur le site).
 
+**Ouverture immédiate** : dès l'appui sur l'icône, l'application montre le
+calendrier du mois, vide (`templates/opening.html`), pendant que le serveur
+se réveille ; les missions s'y posent à leur arrivée. Cet écran est gardé sur
+le téléphone et ne contient aucune donnée.
+
 Sans réseau, l'application affiche une page « Pas de connexion » au lieu
-de l'erreur du navigateur. Aucune page n'est gardée sur le téléphone : le
+de l'erreur du navigateur. Aucune donnée n'est gardée sur le téléphone : le
 planning affiché est toujours celui du serveur. Sur iPhone, les liens qui
 ouvrent un nouvel onglet (« Voir le PDF », œil du planning) s'ouvrent dans
 l'application, pour garder la session ; le geste de retour (glisser depuis
@@ -929,6 +941,8 @@ api/
   index.py             point d'entrée Vercel (WSGI Flask)
   render_pdf.js        fonction Node : HTML -> PDF (Chrome headless)
 app/
+  __init__.py          mise en route : la base d'abord, en parallèle du reste
+  factory.py           construction de l'application Flask
   config.py            configuration (.env / variables Vercel)
   db.py               connexion MySQL + schéma
   repo.py             accès aux données (SQL brut)
