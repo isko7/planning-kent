@@ -3,8 +3,11 @@
    colonnes de son début à sa fin, sur la sous-ligne calculée par le
    serveur (planning._timeline_rows) — rien n'est placé en JavaScript.
    Une mission courte est élargie pour rester lisible ; la partie ajoutée
-   est hachurée. #}
-<div class="pv2-scroll" id="pv2-scroll" data-first-minute="{{ first_minute }}">
+   est hachurée. La semaine se change en glissant (.cal-slider,
+   planning_swipe.js). #}
+<div class="cal-slider" data-week="{{ monday }}" data-today="{{ today_date }}">
+<div class="cal-slider__track">
+<div class="pv2-scroll" data-first-minute="{{ first_minute }}">
 <div class="pv2">
   <div class="pv2__head" aria-hidden="true">
     <div class="pv2__corner"></div>
@@ -68,5 +71,7 @@
     </div>
   </section>
   {% endfor %}
+</div>
+</div>
 </div>
 </div>

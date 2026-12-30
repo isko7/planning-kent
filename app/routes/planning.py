@@ -26,6 +26,11 @@ FEED_PAST_DAYS = 14
 FEED_FUTURE_DAYS = 180
 
 
+def _draft_mark(mission):
+    """« * » signale un brouillon, dans toutes les vues du planning."""
+    return " *" if mission["status"] == "brouillon" else ""
+
+
 def _build_event(mission, drivers_by_id):
     legs = mission.get("legs") or []
     # service_time_range() normalise ':' / 'h' et ignore les points de
@@ -49,10 +54,10 @@ def _build_event(mission, drivers_by_id):
         "title": mission.get("mission_name") or mission["reference"],
         "driver_id": mission["driver_id"],
         "driver_name": driver_name,
-        # Nom affiché sur l'écran Planning : « * » signale un brouillon. Le
+        # Nom affiché sur l'écran Planning, avec la marque des brouillons. Le
         # flux iCalendar garde driver_name (il marque déjà ces missions
         # TENTATIVE).
-        "driver_label": driver_name + (" *" if mission["status"] == "brouillon" else ""),
+        "driver_label": driver_name + _draft_mark(mission),
         "color": driver_color(driver or {"id": mission["driver_id"]}),
         "vehicle": " + ".join(vehicles),
         # Deux lignes de plus sur chaque mission : le vol, « 🛬 AF 1234 »
@@ -173,7 +178,7 @@ def _month_context(day, today, missions, drivers_by_id):
     by_day = {}
     for m in missions:
         by_day.setdefault(m["mission_date"], []).append({
-            "name": m.get("mission_name") or m["reference"],
+            "name": (m.get("mission_name") or m["reference"]) + _draft_mark(m),
             "color": driver_color(drivers_by_id.get(m["driver_id"]) or {"id": m["driver_id"]}),
             "url": url_for("missions.detail_mission", mission_id=m["id"]),
             # La même fiche, sans menu : celle de la sous-fenêtre.

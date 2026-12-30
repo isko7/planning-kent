@@ -1,7 +1,8 @@
 // Vue Hebdo du planning : positionnement des missions dans la grille
 // horaire. Les autres vues sont entièrement rendues côté serveur.
 // planning_views.js s'en sert par window.KentPlanningGrid : render() après
-// chaque changement de date, show() quand la grille s'affiche.
+// chaque changement de date, show() quand la grille s'affiche ;
+// planning_swipe.js, par side(), pour la semaine voisine qui glisse à côté.
 (function () {
   var HOUR_HEIGHT = 48; // px par heure, doit rester en phase avec le CSS
   // Largeur minimale d'une mission dans la grille : les jours où des
@@ -104,28 +105,20 @@
       + "</svg></a>";
   }
 
-  function renderGrid() {
-    var dataEl = document.getElementById("planning-events");
-    var gridEl = document.getElementById("planning-grid");
-    if (!dataEl || !gridEl) return;
-
-    var events;
-    try {
-      events = JSON.parse(dataEl.textContent || "[]");
-    } catch (e) {
-      return;
-    }
-
+  // Pose les missions (`events`) dans une grille encore vide (`gridEl`), et
+  // renvoie { el, days } : un élément de `days` par jour, sa colonne et ses
+  // missions. layoutGrid() les place ensuite.
+  function renderGrid(gridEl, events) {
     var timed = {}, allDay = [];
     events.forEach(function (ev) {
       if (ev.all_day) { allDay.push(ev); return; }
       (timed[ev.date] = timed[ev.date] || []).push(ev);
     });
-    gridDays = [];
-    document.querySelectorAll(".planning-grid__daycol").forEach(function (col, index) {
+    var grid = { el: gridEl, days: [] };
+    gridEl.querySelectorAll(".planning-grid__daycol").forEach(function (col, index) {
       var date = col.getAttribute("data-date");
       var day = { col: col, index: index, events: timed[date] || [] };
-      gridDays.push(day);
+      grid.days.push(day);
       day.events.forEach(function (ev) {
         var a = document.createElement("div");
         a.className = "planning-event"
@@ -148,11 +141,10 @@
         col.appendChild(a);
       });
     });
-    layoutGrid();
 
     var anyAllDay = false;
     allDay.forEach(function (ev) {
-      var slot = document.querySelector('.planning-grid__allday-slot[data-date="' + ev.date + '"]');
+      var slot = gridEl.querySelector('.planning-grid__allday-slot[data-date="' + ev.date + '"]');
       if (!slot) return;
       anyAllDay = true;
       var a = document.createElement("div");
@@ -163,14 +155,10 @@
         + escapeHtml(ev.title) + "</a>" + eyeLink(ev);
       slot.appendChild(a);
     });
-    if (!anyAllDay) {
-      var row = document.getElementById("planning-grid-allday");
-      if (row) row.style.display = "none";
-    }
+    if (!anyAllDay) gridEl.querySelector(".planning-grid__allday").style.display = "none";
 
     // Ligne "maintenant" sur la colonne du jour courant.
-    var today = gridEl.getAttribute("data-today");
-    var todayCol = document.querySelector('.planning-grid__daycol[data-date="' + today + '"]');
+    var todayCol = gridEl.querySelector(".planning-grid__daycol.is-today");
     if (todayCol) {
       var now = new Date();
       var line = document.createElement("div");
@@ -182,31 +170,20 @@
     // La grille n'a plus d'ascenseur propre (c'est la page qui défile) :
     // rien à repositionner au chargement, et surtout pas la page elle-même,
     // qui escamoterait l'en-tête et les filtres.
+    return grid;
   }
 
   // ------------------------------------------- placement dans la grille
-  var gridDays = [];
-
-  function gridVisible() {
-    var grid = document.getElementById("planning-grid");
-    return !!grid && grid.getClientRects().length > 0;
-  }
-
-  function columnsFrozen() {
-    var grid = document.getElementById("planning-grid");
-    return !!grid && grid.classList.contains("is-frozen");
-  }
-
   // Largeur de chaque jour : au moins MIN_EVENT_WIDTH par mission qui se
   // chevauche (un jour calme, une seule), le reste de la place partagé
   // également. Les trois rangées
   // (jours, journée entière, heures) reçoivent la même largeur. Une
   // largeur réglée à la main (poignée) n'est pas touchée.
-  function sizeDayColumns() {
-    if (columnsFrozen()) return;
-    gridDays.forEach(function (day) {
+  function sizeDayColumns(grid) {
+    if (grid.el.classList.contains("is-frozen")) return;
+    grid.days.forEach(function (day) {
       var cols = day.events.reduce(function (n, ev) { return Math.max(n, ev._cols || 1); }, 1);
-      columnCells(day.index).forEach(function (cell) {
+      columnCells(grid, day.index).forEach(function (cell) {
         cell.style.flex = "1 0 " + (cols * MIN_EVENT_WIDTH) + "px";
       });
     });
@@ -229,16 +206,16 @@
   // hauteur réelle des blocs, jusqu'à ce que plus rien ne bouge (deux ou
   // trois passes suffisent). Grille masquée (autre vue) : placement selon
   // les horaires seulement, repris quand elle s'affiche.
-  function layoutGrid() {
-    var measurable = gridVisible();
-    gridDays.forEach(function (day) { day.events.forEach(function (ev) { ev._fit = 0; }); });
+  function layoutGrid(grid) {
+    var measurable = grid.el.getClientRects().length > 0;
+    grid.days.forEach(function (day) { day.events.forEach(function (ev) { ev._fit = 0; }); });
     for (var pass = 0; pass < 4; pass++) {
-      gridDays.forEach(function (day) { layoutDay(day.events); });
-      sizeDayColumns();
-      gridDays.forEach(placeDay);
+      grid.days.forEach(function (day) { layoutDay(day.events); });
+      sizeDayColumns(grid);
+      grid.days.forEach(placeDay);
       if (!measurable) break;
       var moved = false;
-      gridDays.forEach(function (day) {
+      grid.days.forEach(function (day) {
         day.events.forEach(function (ev) {
           var fit = ev._start + (ev._el.offsetHeight + 3) / HOUR_HEIGHT * 60;
           if (Math.abs(fit - (ev._fit || 0)) > 1) moved = true;
@@ -251,11 +228,11 @@
     // coupé par le bas.
     var bottom = 24 * HOUR_HEIGHT;
     if (measurable) {
-      gridDays.forEach(function (day) {
+      grid.days.forEach(function (day) {
         day.events.forEach(function (ev) { bottom = Math.max(bottom, ev._el.offsetTop + ev._el.offsetHeight + 4); });
       });
     }
-    gridDays.forEach(function (day) { day.col.style.height = bottom + "px"; });
+    grid.days.forEach(function (day) { day.col.style.height = bottom + "px"; });
   }
 
   function copyText(text, button) {
@@ -319,9 +296,9 @@
   // rend leurs largeurs égales. Double-clic sur une poignée : idem.
   var MIN_COL = 48, MAX_COL = 900;
 
-  function columnCells(index) {
+  function columnCells(grid, index) {
     return Array.prototype.map.call(
-      document.querySelectorAll(".planning-grid__row"),
+      grid.el.querySelectorAll(".planning-grid__row"),
       function (row) { return row.children[index + 1]; }
     ).filter(Boolean);
   }
@@ -329,30 +306,26 @@
   // Au premier ajustement, toutes les colonnes passent de « flex: 1 » à
   // leur largeur du moment : sans cela, élargir l'une rétrécirait les
   // autres au lieu d'allonger la grille.
-  function freezeColumns(count) {
-    var grid = document.getElementById("planning-grid");
-    if (grid) grid.classList.add("is-frozen");
+  function freezeColumns(grid, count) {
+    grid.el.classList.add("is-frozen");
     for (var i = 0; i < count; i++) {
-      var cells = columnCells(i);
+      var cells = columnCells(grid, i);
       if (!cells.length) continue;
       var width = cells[0].getBoundingClientRect().width;
       cells.forEach(function (cell) { cell.style.flex = "0 0 " + Math.round(width) + "px"; });
     }
   }
 
-  function resetColumns() {
-    var grid = document.getElementById("planning-grid");
-    if (grid) grid.classList.remove("is-frozen");
-    document.querySelectorAll(".planning-grid__row").forEach(function (row) {
+  function resetColumns(grid) {
+    grid.el.classList.remove("is-frozen");
+    grid.el.querySelectorAll(".planning-grid__row").forEach(function (row) {
       Array.prototype.slice.call(row.children, 1).forEach(function (cell) { cell.style.flex = ""; });
     });
-    layoutGrid();
+    layoutGrid(grid);
   }
 
-  function initColumnResize() {
-    var grid = document.getElementById("planning-grid");
-    if (!grid) return;
-    var headers = grid.querySelectorAll(".planning-grid__daycol-header");
+  function initColumnResize(grid) {
+    var headers = grid.el.querySelectorAll(".planning-grid__daycol-header");
 
     headers.forEach(function (header, index) {
       var handle = document.createElement("div");
@@ -361,15 +334,15 @@
       handle.setAttribute("aria-hidden", "true");
       header.appendChild(handle);
 
-      handle.addEventListener("dblclick", resetColumns);
+      handle.addEventListener("dblclick", function () { resetColumns(grid); });
       handle.addEventListener("pointerdown", function (e) {
         e.preventDefault();
-        var cells = columnCells(index);
+        var cells = columnCells(grid, index);
         if (!cells.length) return;
-        freezeColumns(headers.length);
+        freezeColumns(grid, headers.length);
         var startX = e.clientX;
         var startWidth = cells[0].getBoundingClientRect().width;
-        grid.classList.add("is-resizing");
+        grid.el.classList.add("is-resizing");
         handle.setPointerCapture(e.pointerId);
 
         function onMove(move) {
@@ -380,8 +353,8 @@
           handle.removeEventListener("pointermove", onMove);
           handle.removeEventListener("pointerup", onEnd);
           handle.removeEventListener("pointercancel", onEnd);
-          grid.classList.remove("is-resizing");
-          layoutGrid();  // la hauteur des blocs suit leur nouvelle largeur
+          grid.el.classList.remove("is-resizing");
+          layoutGrid(grid);  // la hauteur des blocs suit leur nouvelle largeur
         }
         handle.addEventListener("pointermove", onMove);
         handle.addEventListener("pointerup", onEnd);
@@ -390,26 +363,49 @@
     });
   }
 
-  // Cale le défilement horizontal de la grille sur le jour courant.
-  function scrollToToday() {
-    var grid = document.getElementById("planning-grid");
-    if (!grid) return;
-    var today = grid.getAttribute("data-today");
-    var col = grid.querySelector('.planning-grid__daycol[data-date="' + today + '"]');
-    if (col) grid.scrollLeft = Math.max(0, col.offsetLeft - 60);
+  // Cale le défilement horizontal de la grille sur le jour courant. Faux si
+  // la semaine ne le contient pas.
+  function scrollToToday(gridEl) {
+    var col = gridEl.querySelector(".planning-grid__daycol.is-today");
+    if (col) gridEl.scrollLeft = Math.max(0, col.offsetLeft - 60);
+    return !!col;
   }
+
+  // Les missions de la semaine que porte `root` (#planning-body, affiché ou
+  // lu d'avance).
+  function eventsOf(root) {
+    try {
+      return JSON.parse(root.querySelector("#planning-events").textContent || "[]");
+    } catch (e) {
+      return [];
+    }
+  }
+
+  var shown = null;  // la grille de la page
 
   // Largeur de fenêtre changée (rotation du téléphone…) : les blocs n'ont
   // plus la même hauteur.
   var resizeTimer = null;
   window.addEventListener("resize", function () {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(layoutGrid, 150);
+    resizeTimer = setTimeout(function () { if (shown) layoutGrid(shown); }, 150);
   });
   initSharePanel();
 
   window.KentPlanningGrid = {
-    render: function () { renderGrid(); initColumnResize(); },
-    show: function () { layoutGrid(); scrollToToday(); },
+    render: function () {
+      var body = document.getElementById("planning-body");
+      shown = renderGrid(body.querySelector(".planning-grid"), eventsOf(body));
+      layoutGrid(shown);
+      initColumnResize(shown);
+    },
+    show: function () { layoutGrid(shown); scrollToToday(shown.el); },
+    // La grille d'un calendrier lu d'avance, hors de la page. Une fois posée
+    // dans celle-ci, layout() place ses missions.
+    side: function (content) {
+      var grid = renderGrid(document.importNode(content.querySelector(".planning-grid"), true), eventsOf(content));
+      return { el: grid.el, layout: function () { layoutGrid(grid); } };
+    },
+    scrollToToday: scrollToToday,
   };
 })();

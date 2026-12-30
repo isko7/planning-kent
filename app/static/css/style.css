@@ -646,6 +646,35 @@ footer.app-footer { text-align: center; color: var(--muted); font-size: 12px; pa
 .planning-head h1 { margin: 0; font-size: 22px; letter-spacing: -0.2px; }
 .planning-head .share-panel { margin-left: auto; }
 
+/* Écran d'ouverture de l'application (opening.html) : un trait qui court
+   sous la barre du haut tant que le planning n'est pas là. */
+.opening-bar { position: relative; height: 3px; margin-bottom: -3px; overflow: hidden; }
+.opening-bar::before {
+  content: ""; position: absolute; inset: 0; width: 35%; background: var(--red);
+  animation: opening-run 1.1s infinite ease-in-out;
+}
+@keyframes opening-run { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .opening-bar::before { width: 100%; animation: none; } }
+
+/* Le mois ou la semaine glisse à gauche ou à droite sous le doigt
+   (planning_swipe.js) ; de haut en bas, c'est la page qui défile. */
+.cal-slider { touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
+/* clip plutôt que hidden : l'en-tête des heures (Hebdo V2) reste collé en
+   haut de l'écran pendant le geste. */
+.cal-slider.is-sliding { overflow: hidden; overflow: clip; cursor: grabbing; }
+.cal-slider.is-sliding .cal-slider__track { will-change: transform; }
+.cal-slider.is-sliding a, .cal-slider.is-sliding button { pointer-events: none; }
+.cal-slider__track { position: relative; }
+.cal-slider__side { position: absolute; top: 0; width: 100%; }
+/* Calendrier dont les missions arrivent (connexion lente). */
+.cal-slider [aria-busy="true"] :is(.month__num, .dom, .pv2__dom, .planning-agenda__day-head) {
+  animation: cal-wait .7s .4s infinite alternate ease-in-out;
+}
+@keyframes cal-wait { to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  .cal-slider [aria-busy="true"] :is(.month__num, .dom, .pv2__dom, .planning-agenda__day-head) { animation: none; }
+}
+
 /* Semaine affichée : l'information principale des vues hebdomadaires. */
 .week-title {
   margin: 0 0 14px; font-size: 20px; font-weight: 400; color: var(--ink-soft);
@@ -998,21 +1027,9 @@ footer.app-footer { text-align: center; color: var(--muted); font-size: 12px; pa
 .month-head__arrow:hover { background: var(--hover); text-decoration: none; }
 .month-head__filter select { padding: 7px 10px; font-size: 13px; }
 
-/* Le mois glisse à gauche ou à droite sous le doigt (planning_swipe.js) ;
-   de haut en bas, c'est la page qui défile. */
-.month-slider { margin-bottom: 14px; touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
-.month-slider.is-sliding { overflow: hidden; cursor: grabbing; }
-.month-slider.is-sliding .month-slider__track { will-change: transform; }
-.month-slider.is-sliding a, .month-slider.is-sliding button { pointer-events: none; }
-.month-slider__track { position: relative; }
-.month-slider__side { position: absolute; top: 0; width: 100%; }
-/* Mois dont les missions arrivent (connexion lente). */
-.month[aria-busy="true"] .month__num { animation: month-wait .7s .4s infinite alternate ease-in-out; }
-@keyframes month-wait { to { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .month[aria-busy="true"] .month__num { animation: none; } }
-
 /* La hauteur d'un tableau est un minimum : le mois remplit l'écran, et une
    semaine chargée s'allonge plutôt que de cacher des missions. */
+.cal-slider[data-month] { margin-bottom: 14px; }
 .month {
   width: 100%; height: calc(100vh - 280px); table-layout: fixed;
   border-collapse: collapse; background: var(--surface); border: 1px solid var(--line);
@@ -1048,7 +1065,7 @@ button.month__num { cursor: pointer; }
   .month-head h2 { min-width: 0; }
   .month-head__filter { flex: 1; }
   /* Bord à bord : chaque pixel compte pour les noms. */
-  .month-slider { margin-inline: -14px; }
+  .cal-slider[data-month] { margin-inline: -14px; }
   .month { border-inline: 0; height: calc(100vh - 290px); }
   .month__week { width: 20px; font-size: 10px; }
   .month__day { padding: 2px 1px 4px; }
@@ -1290,7 +1307,7 @@ a.ft-row:hover { background: var(--hover-warm); text-decoration: none; }
   .planning-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .view-switch { flex: 1; }
   .view-switch a { flex: 1; padding: 9px 4px; text-align: center; font-size: 13px; }
-  .planning-head .share-panel > summary { padding: 9px 11px; }
+  .planning-head .share-panel > .btn { padding: 9px 11px; }
   .share-panel:not([open]) .share-panel__label { display: none; }
   .planning-head .share-panel[open] { flex: 1 1 100%; }
   /* Fiche mission : les boutons de documents repassent sous le titre, sur
