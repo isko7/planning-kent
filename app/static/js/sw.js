@@ -11,10 +11,9 @@
  *   navigateur.
  * Le navigateur demande la page en même temps qu'il réveille ce script
  * (navigation preload) : l'ouverture de l'application ne l'attend pas.
- * Les autres requêtes (images, scripts, appels de l'application) ne sont
- * pas touchées.
- * Avec elles, la feuille de style, le logo et le script de l'écran
- * d'ouverture : il s'affiche entier même si le téléphone a vidé son cache.
+ * La feuille de style, le logo et le script de l'écran d'ouverture sont
+ * gardés avec lui : il s'affiche entier même si le téléphone a vidé son
+ * cache. Les autres requêtes ne sont pas touchées.
  *
  * __VERSION__ est l'empreinte des deux pages, __FILES__ la liste de ces
  * fichiers (pwa.py) : les modifier remplace le cache à la prochaine visite.
