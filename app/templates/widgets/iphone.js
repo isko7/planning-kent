@@ -11,6 +11,7 @@ const MINUTE = 60 * 1000, HOUR = 60 * MINUTE;
 const DAYS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 
 // Ce que montre un widget : le premier mot de son « Parameter ». Un administrateur peut ajouter le nom d'un chauffeur.
+// Le dernier mot peut être « clair » ou « sombre » ; sinon, le widget suit le thème de l'iPhone.
 const VIEWS = {
   mois: { title: "Calendrier du mois", draw: month, large: true, family: "large" },
   semaine: { title: "Semaine", draw: week, large: true, family: "large" },
@@ -21,17 +22,24 @@ const VIEWS = {
   verifier: { title: "À vérifier", draw: check, family: "large", admin: true },
 };
 
-const COLORS = {
-  card: Color.dynamic(new Color("#ffffff"), new Color("#1b1c21")),
-  text: Color.dynamic(new Color("#17181c"), new Color("#e6e7eb")),
-  muted: Color.dynamic(new Color("#6f7079"), new Color("#a0a2ab")),
-  faint: Color.dynamic(new Color("#b4b4ba"), new Color("#62646d")),
-  line: Color.dynamic(new Color("#e2e0da"), new Color("#33353c")),
-  soft: Color.dynamic(new Color("#f1eee7"), new Color("#2a2b31")),
-  accent: Color.dynamic(new Color("#d6293a"), new Color("#ff6b77")),
-  warn: Color.dynamic(new Color("#9a5b00"), new Color("#f0b45a")),
-  warnSoft: Color.dynamic(new Color("#fff2df"), new Color("#33260f")),
+// Couleur en clair, couleur en sombre.
+const PALETTE = {
+  card: ["#ffffff", "#1b1c21"],
+  text: ["#17181c", "#e6e7eb"],
+  muted: ["#6f7079", "#a0a2ab"],
+  faint: ["#b4b4ba", "#62646d"],
+  line: ["#e2e0da", "#33353c"],
+  soft: ["#f1eee7", "#2a2b31"],
+  accent: ["#d6293a", "#ff6b77"],
+  warn: ["#9a5b00", "#f0b45a"],
+  warnSoft: ["#fff2df", "#33260f"],
 };
+const COLORS = {};
+/** « clair » ou « sombre » ; sinon, le thème de l'iPhone. */
+function paint(theme) {
+  for (const [name, [light, dark]] of Object.entries(PALETTE))
+    COLORS[name] = theme === "clair" ? new Color(light) : theme === "sombre" ? new Color(dark) : Color.dynamic(new Color(light), new Color(dark));
+}
 
 // ---------------------------------------------------------------- ce qui est gardé sur le téléphone
 const files = FileManager.local();
@@ -454,10 +462,12 @@ async function askFlight() {
 // ---------------------------------------------------------------- choix du widget
 async function build(family, parameter) {
   const widget = new ListWidget();
-  const [first, ...rest] = plain(parameter).split(/\s+/), lock = family.startsWith("accessory");
+  const asked = plain(parameter).split(/\s+/), lock = family.startsWith("accessory");
+  paint(["clair", "sombre"].includes(asked[asked.length - 1]) ? asked.pop() : "");
+  const [first, ...rest] = asked;
   if (!lock) widget.backgroundColor = COLORS.card;
   const key = Object.keys(VIEWS).find((k) => first && (k === first || k.startsWith(first) || first.startsWith(k))) || (family === "large" || family === "extraLarge" ? "mois" : "prochaine");
-  const view = VIEWS[lock ? "prochaine" : key], driver = first && !(key === first || key.startsWith(first) || first.startsWith(key)) ? plain(parameter) : rest.join(" ");
+  const view = VIEWS[lock ? "prochaine" : key], driver = first && !(key === first || key.startsWith(first) || first.startsWith(key)) ? asked.join(" ") : rest.join(" ");
   const size = sizeOf(family);
   widget.refreshAfterDate = new Date(Date.now() + 30 * MINUTE);
   const say = (value) => { if (lock) text(widget, value, 12, { color: Color.white(), lines: 3, scale: 0.7 }); else { widget.setPadding(12, 12, 12, 12); empty(widget, value); } return widget; };

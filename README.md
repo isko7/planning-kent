@@ -959,19 +959,20 @@ gardées sur le téléphone ; l'appli Android les efface à la déconnexion.
 
 Elle a son propre dépôt,
 [planning-kent-android](https://github.com/isko7/planning-kent-android) : le
-site en plein écran et les widgets natifs, publiés hors Play Store. Son README
-donne la marche à suivre pour la publier. De ce côté-ci, l'empreinte de sa clé
-(`ANDROID_CERT_SHA256`, dans `app/config.py`) fait ouvrir les liens du site dans
-l'appli.
+site en plein écran et les widgets natifs, au thème et à l'opacité réglables,
+publiés hors Play Store. Son README donne la marche à suivre pour la publier. De
+ce côté-ci, l'empreinte de sa clé (`ANDROID_CERT_SHA256`, dans `app/config.py`)
+fait ouvrir les liens du site dans l'appli.
 
 #### Widgets iPhone
 
 `app/templates/widgets/iphone.js`, un script pour Scriptable que chacun copie
 depuis la page **Appli**, avec son jeton dedans. Le « Parameter » du widget dit
 ce qu'il montre : `mois`, `semaine`, `missions`, `prochaine`, `vols`,
-`recherche`, `verifier`, suivi au besoin du nom d'un chauffeur (`mois Exemple`).
-Le script se remet à jour seul chaque jour. iOS décide du moment où il
-redessine un widget, et n'y permet ni flèches ni défilement.
+`recherche`, `verifier`, suivi au besoin du nom d'un chauffeur (`mois Exemple`),
+puis de `clair` ou `sombre` pour imposer un thème. Le script se remet à jour seul
+chaque jour. iOS décide du moment où il redessine un widget, et n'y permet ni
+flèches, ni défilement, ni fond transparent.
 
 ---
 
