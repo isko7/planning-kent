@@ -85,4 +85,18 @@
   }
   planning.addEventListener("click", onClick);
   dialog.addEventListener("click", onClick);
+
+  // Venu d'un widget du téléphone (?jour=1) : la liste du jour touché est
+  // déjà ouverte. L'adresse l'oublie : recharger la page ne la rouvre pas.
+  const address = new URL(window.location.href);
+  if (address.searchParams.has("jour")) {
+    address.searchParams.delete("jour");
+    window.history.replaceState(null, "", address.href);
+    const day = address.searchParams.get("vue") === "mois"
+      && planning.querySelector(`.month__day[data-date="${CSS.escape(address.searchParams.get("date") || "")}"]`);
+    if (day) {
+      showDay(day);
+      document.activeElement.blur();  // sans quoi la première mission serait encadrée
+    }
+  }
 })();

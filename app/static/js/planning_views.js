@@ -20,6 +20,7 @@
   function withView(href, view) {
     const url = new URL(href, window.location.href);
     url.searchParams.set("vue", view);
+    url.searchParams.delete("jour");  // ne sert qu'à l'arrivée (planning_month.js)
     return url.href;
   }
 

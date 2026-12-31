@@ -934,8 +934,8 @@ le bord gauche) ramène à la page d'avant.
 
 | Widget | Contenu |
 |---|---|
-| Calendrier du mois | noms des missions aux couleurs des chauffeurs, « * » pour un brouillon ; un appui sur un jour ouvre l'agenda du site |
-| Semaine | un jour par ligne, les missions avec leur heure |
+| Calendrier du mois | noms des missions aux couleurs des chauffeurs, « * » pour un brouillon ; un appui sur une mission ouvre sa fiche, ailleurs dans un jour, le mois et la liste de ce jour (`&jour=1`) |
+| Semaine | un jour par ligne, les missions avec leur heure ; un appui sur une mission ouvre sa fiche, ailleurs, la vue Hebdo |
 | Missions à venir | la liste, jour par jour |
 | Prochaine mission | en cours ou à venir : horaire, véhicule, lieu et « Y aller », vol |
 | Recherche de vol | numéro et jour, ou les arrivées et départs de Roissy, d'Orly et de Beauvais |

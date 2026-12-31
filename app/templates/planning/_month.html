@@ -45,7 +45,7 @@
       <th class="month__week" scope="row" title="Semaine {{ week.number }}">{{ week.number }}</th>
       {% for day in week.days %}
       <td class="month__day{{ ' is-out' if day.date.month != month.month }}{{ ' is-today' if day.date.isoformat() == today_date }}{{ ' is-sunday' if loop.last }}"
-          data-day="{{ day.date | fmt_day_header }}">
+          data-day="{{ day.date | fmt_day_header }}" data-date="{{ day.date.isoformat() }}">
         {# Le numéro (ou un clic ailleurs dans la case) ouvre la liste du
            jour, en grand : plus facile à viser sur un téléphone. #}
         {% if day.missions %}
