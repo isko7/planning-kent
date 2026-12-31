@@ -1,5 +1,5 @@
 """
-Missions des widgets de l'écran d'accueil (appli Android : dossier android/ ;
+Missions des widgets de l'écran d'accueil (appli Android : dépôt planning-kent-android ;
 iPhone : app/templates/widgets/iphone.js, dans l'appli Scriptable).
 
 Un widget reçoit d'un coup ce qu'il lui faut pour se redessiner seul, sans

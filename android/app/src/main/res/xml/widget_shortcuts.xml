@@ -1,4 +1,0 @@
-<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:initialLayout="@layout/widget_loading"
-    android:previewImage="@drawable/preview_shortcuts" android:description="@string/shortcuts_note"
-    android:minWidth="250dp" android:minHeight="70dp" android:minResizeWidth="120dp" android:minResizeHeight="60dp" android:targetCellWidth="4" android:targetCellHeight="1"
-    android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen" android:updatePeriodMillis="0" tools:targetApi="31" />

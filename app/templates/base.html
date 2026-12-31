@@ -78,7 +78,7 @@
       {% endif %}
       {# Appli et widgets du téléphone (administrateurs : dans « Paramétrage »,
          le menu est déjà plein). Dans l'appli Android, ce lien ouvre ses
-         réglages (android/, StartActivity.kt). #}
+         réglages (dépôt planning-kent-android, StartActivity.kt). #}
       {% if current_user and not is_admin and not current_user.must_change_password %}
       <a href="{{ url_for('widgets.page') }}" class="{{ 'active' if request.blueprint == 'widgets' }}">Appli</a>
       {% endif %}

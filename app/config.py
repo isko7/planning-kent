@@ -73,13 +73,13 @@ BOOTSTRAP_USERNAME = env("BOOTSTRAP_USERNAME") or "ikilinc"
 BOOTSTRAP_PASSWORD = env("BOOTSTRAP_PASSWORD") or "kent2026"
 
 
-# --- Appli Android (dossier android/) ----------------------------------
+# --- Appli Android (dépôt planning-kent-android) ----------------------
 # Où la télécharger, et l'empreinte SHA-256 de la clé qui la signe
-# (« AA:BB:… », affichée par android/outils/creer-cle.sh) : avec elle, les
+# (« AA:BB:… », affichée par son script outils/creer-cle.sh) : avec elle, les
 # liens vers le site ouvrent l'appli quand elle est installée. Ni l'une ni
 # l'autre n'est secrète.
 ANDROID_APK_URL = env("ANDROID_APK_URL") or (
-    "https://github.com/isko7/planning-kent/releases/latest/download/planning-kent.apk")
+    "https://github.com/isko7/planning-kent-android/releases/latest/download/planning-kent.apk")
 ANDROID_CERT_SHA256 = (env("ANDROID_CERT_SHA256") or "").strip().upper()
 
 # Taille max d'une pièce jointe uploadée. Attention : au-delà de la valeur

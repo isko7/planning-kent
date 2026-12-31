@@ -6,7 +6,7 @@ quand elle est installée, le site sinon.
   le site en repli. Le navigateur choisit : l'appli si elle est installée et
   sait ouvrir cette page, le site dans tous les autres cas.
 - Appli KENT pour Android : elle reçoit l'adresse du site et regarde
-  elle-même quelles applis sont installées (android/, FlightApps.kt).
+  elle-même quelles applis sont installées (dépôt planning-kent-android, FlightApps.kt).
 - iPhone : c'est le système qui ouvre l'appli, et seulement si le lien touché
   mène directement au site de l'appli, sans passer par une adresse à nous
   (voir direct_link).
@@ -19,7 +19,7 @@ APPS = {
     "www.flightradar24.com": "com.flightradar24free",
     "www.parisaeroport.fr": "fr.aeroportsdeparis.myairport",
 }
-# Ajouté à l'agent utilisateur par l'appli KENT (android/, StartActivity.kt).
+# Ajouté à l'agent utilisateur par l'appli KENT (dépôt planning-kent-android, StartActivity.kt).
 KENT_APP = "KentApp/"
 
 

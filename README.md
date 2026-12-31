@@ -957,43 +957,12 @@ gardées sur le téléphone ; l'appli Android les efface à la déconnexion.
 
 #### Appli Android
 
-Dossier `android/` : le site en plein écran et les widgets natifs, sans autre
-dépendance qu'`androidx.core`. Elle n'est pas sur le Play Store : l'APK est
-publié dans les *Releases* de ce dépôt, et l'appli se met à jour elle-même.
-L'identifiant `com.kenttransports.planning` et la clé de signature ne doivent
-jamais changer.
-
-- `StartActivity` : le site, la connexion, les PDF (ouverts dans l'appli du
-  téléphone), les pièces jointes ; `Screens` : réglages, recherche de vol ;
-- `Widgets`, `Grid`, `Lists` : dessin des widgets ; `Fetch`, `Refresh`,
-  `Store` : lecture horaire, redessin, données gardées ;
-- `FlightApps` : Flightradar24 et Paris Aéroport ; `Update` : mises à jour.
-
-**Première publication**, une seule fois :
-
-1. Sur un Mac, créer la clé et enregistrer les deux secrets GitHub
-   (`ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`) en suivant le script :
-
-   ```bash
-   bash android/outils/creer-cle.sh
-   ```
-
-2. Renseigner l'empreinte affichée dans `ANDROID_CERT_SHA256` (Vercel), puis
-   redéployer le site : une variable ne vaut qu'au déploiement suivant.
-3. Lancer *Actions → Android → Run workflow* sur `main`.
-
-Ensuite, chaque changement du dossier `android/` fusionné dans `main` est
-testé puis publié (`.github/workflows/android.yml`), et proposé aux téléphones
-dans la journée. Garder une copie de la clé : sans elle, il faudrait
-désinstaller l'appli sur chaque téléphone.
-
-En local (Java 17 ou plus, SDK Android 36) :
-
-```bash
-cd android && ./gradlew testDebugUnitTest lintRelease
-```
-
-Les tests dessinent chaque widget dans `android/app/build/rendu/`.
+Elle a son propre dépôt,
+[planning-kent-android](https://github.com/isko7/planning-kent-android) : le
+site en plein écran et les widgets natifs, publiés hors Play Store. Son README
+donne la marche à suivre pour la publier. De ce côté-ci, `ANDROID_CERT_SHA256`
+affiche le téléchargement sur la page **Appli** et fait ouvrir les liens du site
+dans l'appli.
 
 #### Widgets iPhone
 
@@ -1057,7 +1026,6 @@ app/
   templates/           pages Jinja2 (interface web)
   templates_data/      sources HTML/Jinja2 par défaut de l'OM et du BC
   static/              CSS, JS, logo
-android/                appli Android et ses widgets (Kotlin)
 seed.py                 amorçage (schéma + templates + compte d'accès + option --demo)
 run.py                  serveur de dev Flask
 vercel.json             config des fonctions + réécritures
