@@ -157,7 +157,7 @@ function ink(hex) {
 const wide = (value, size) => [...value].reduce((sum, c) => sum + (/[ .,:;'!|ijltfI1()]/.test(c) ? 0.33 : /[mwMW]/.test(c) ? 0.9 : /[A-Z0-9&]/.test(c) ? 0.67 : 0.57), 0) * size;
 
 function chip(parent, mission, value, w, h, size, lines = 1) {
-  const s = box(parent, w, h);
+  const s = box(parent, w, h, { url: mission.url });
   s.backgroundColor = new Color(mission.color);
   s.cornerRadius = 3;
   s.setPadding(0, 2.5, 0, 1.5);
@@ -189,13 +189,15 @@ function empty(widget, value) {
 
 // ---------------------------------------------------------------- mois et semaine
 const PAD = 9;
-const dayUrl = (day, scene) => `/planning/?vue=agenda&date=${day}${scene.driver ? `&driver_id=${scene.driver.id}` : ""}`;
+// Une mission ouvre sa fiche ; à côté, le site s'ouvre dans la même vue que le widget. Jamais un lien dans un autre : iOS choisirait.
+const planningUrl = (view, day, scene) => `/planning/?vue=${view}&date=${day}${scene.driver ? `&driver_id=${scene.driver.id}` : ""}`;
 
 function month(widget, scene, [w, h]) {
   const first = `${TODAY.slice(0, 8)}01`, monday = add(first, -weekday(first)), last = add(`${add(first, 32).slice(0, 8)}01`, -1);
   const weeks = Math.ceil((weekday(first) + Number(last.slice(8))) / 7);
   const inner = w - 2 * PAD, col = inner / 7, row = (h - 2 * PAD - 20 - 15 - weeks * 0.7) / weeks, size = 8.5, line = 10.2;
   widget.setPadding(PAD, PAD, PAD, PAD);
+  widget.url = link(planningUrl("mois", TODAY, scene));
   header(widget, capital(words(first, { month: "long", year: "numeric" })), scene, inner);
   const names = box(widget, inner, 15);
   DAYS.forEach((name, i) => {
@@ -207,9 +209,10 @@ function month(widget, scene, [w, h]) {
     const week = box(widget, inner, row);
     for (let i = 0; i < 7; i++) {
       const day = add(monday, r * 7 + i), missions = scene.missions.filter((m) => m.date === day);
-      const cell = box(week, col, row, { vertical: true, url: dayUrl(day, scene) });
+      const url = `${planningUrl("mois", day, scene)}&jour=1`;
+      const cell = box(week, col, row, { vertical: true, url: missions.length ? null : url });
       cell.setPadding(1, 1, 0, 1);
-      const top = box(cell, col - 2, 13);
+      const top = box(cell, col - 2, 13, { url: missions.length ? url : null });
       top.addSpacer();
       const badge = box(top, 18, 13);
       if (day === TODAY) { badge.backgroundColor = COLORS.text; badge.cornerRadius = 6; }
@@ -229,7 +232,7 @@ function month(widget, scene, [w, h]) {
         chip(cell, m, label(m), col - 2, tall(lines), size, lines);
       }
       if (shown < missions.length) {
-        const more = box(cell, col - 2, 9);
+        const more = box(cell, col - 2, 9, { url });
         more.addSpacer(); text(more, `+${missions.length - shown}`, 8, { bold: true, color: COLORS.muted }); more.addSpacer();
       }
       cell.addSpacer();
@@ -241,13 +244,15 @@ function week(widget, scene, [w, h]) {
   const monday = add(TODAY, -weekday(TODAY)), sunday = add(monday, 6), short = { day: "numeric", month: "short" };
   const inner = w - 2 * PAD, row = (h - 2 * PAD - 22 - 7 * 0.7) / 7, left = 34, size = 10, tall = 16;
   widget.setPadding(PAD, PAD, PAD, PAD);
+  widget.url = link(planningUrl("semaine", TODAY, scene));
   header(widget, `${monday.slice(0, 7) === sunday.slice(0, 7) ? Number(monday.slice(8)) : words(monday, short)} – ${words(sunday, short)}`, scene, inner);
   widget.addSpacer(2);
   for (let i = 0; i < 7; i++) {
     const day = add(monday, i), missions = scene.missions.filter((m) => m.date === day), today = day === TODAY;
     rule(widget, inner);
-    const line = box(widget, inner, row, { url: dayUrl(day, scene) });
-    const date = box(line, left, row, { vertical: true });
+    const url = planningUrl("semaine", day, scene);
+    const line = box(widget, inner, row, { url: missions.length ? null : url });
+    const date = box(line, left, row, { vertical: true, url: missions.length ? url : null });
     date.addSpacer();
     text(date, DAYS[i], 9.5, { bold: true, color: today || i === 6 ? COLORS.accent : COLORS.muted });
     text(date, Number(day.slice(8)), 13, { bold: true, color: today ? COLORS.accent : COLORS.text });
