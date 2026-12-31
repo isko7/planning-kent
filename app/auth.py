@@ -70,6 +70,9 @@ PUBLIC_ENDPOINTS = {
     # Bouton Flightradar24 des emails : s'ouvre sans session, adresse signée
     # (app/flight_tracking.py).
     "tracking.flightradar24",
+    # Missions des widgets : lues avec leur propre jeton (widget_account).
+    "widgets.data",
+    "widgets.iphone_script",
 }
 # « pwa » : fichiers de l'application installable (manifeste, service
 # worker, page hors ligne), lus par le téléphone sans session.
@@ -91,6 +94,9 @@ DRIVER_ENDPOINTS = {
     "missions.mission_bc_pdf",
     # Suivi de vol : les chauffeurs suivent les vols de leurs voyageurs.
     "tracking.index",
+    # Page « Appli et widgets », et ce qu'il faut pour les mettre en route.
+    "widgets.page",
+    "widgets.token",
     "auth.change_password",
     "auth.save_personal_notes",
     "auth.logout",
@@ -106,6 +112,7 @@ PICKUP_PLAN_ENDPOINTS = {
     "tours.optimize_tour",
     "tours.plan_shuttles_view",
     "tours.route_view",
+    "widgets.page",
     "auth.change_password",
     "auth.save_personal_notes",
     "auth.logout",
@@ -170,6 +177,47 @@ def decode_token(token):
         return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
     except jwt.PyJWTError:
         return None
+
+
+# ------------------------------------------------------- jeton des widgets
+# Un widget (appli Android, Scriptable sur iPhone) relit les missions sans que
+# le site soit ouvert : il n'a pas le cookie de session. Il porte ce jeton, qui
+# ne sert qu'à cela : son audience le fait refuser par decode_token(), il
+# n'ouvre donc pas de session. Comme elle, il tombe dès que le mot de passe
+# change ou que l'accès est retiré.
+WIDGET_AUDIENCE = "widgets"
+WIDGET_TOKEN_TTL = timedelta(days=180)
+# Redonné par la lecture des missions quand il a plus que cet âge : un widget
+# qui sert ne s'arrête jamais.
+WIDGET_TOKEN_REFRESH_AFTER = timedelta(days=30)
+
+
+def issue_widget_token(driver):
+    now = datetime.now(timezone.utc)
+    return jwt.encode({
+        "aud": WIDGET_AUDIENCE,
+        "sub": str(driver["id"]),
+        "stamp": _password_stamp(driver.get("password_hash")),
+        "iat": now,
+        "exp": now + WIDGET_TOKEN_TTL,
+    }, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def widget_account(token):
+    """(fiche du compte, faut-il lui redonner un jeton ?) pour un jeton de
+    widget ; (None, False) s'il ne vaut plus rien. Les droits sont relus en
+    base, comme pour une session."""
+    try:
+        payload = jwt.decode(token or "", JWT_SECRET, algorithms=[JWT_ALGORITHM], audience=WIDGET_AUDIENCE)
+        driver_id = int(payload.get("sub"))
+    except (jwt.PyJWTError, TypeError, ValueError):
+        return None, False
+    driver = repo.get_driver(driver_id)
+    if (not can_sign_in(driver) or driver.get("must_change_password")
+            or payload.get("stamp") != _password_stamp(driver["password_hash"])):
+        return None, False
+    age = datetime.now(timezone.utc) - datetime.fromtimestamp(payload["iat"], timezone.utc)
+    return driver, age > WIDGET_TOKEN_REFRESH_AFTER
 
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1")

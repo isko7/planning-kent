@@ -1,0 +1,14 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/item" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/press_item" android:gravity="center_vertical"
+    android:minHeight="46dp" android:orientation="horizontal" android:paddingStart="8dp" android:paddingEnd="8dp" android:paddingTop="4dp" android:paddingBottom="4dp">
+    <FrameLayout android:id="@+id/bar" android:layout_width="4dp" android:layout_height="36dp" />
+    <LinearLayout android:layout_width="44dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:orientation="vertical">
+        <TextView android:id="@+id/start" style="@style/W.Bold" android:textSize="14dp" />
+        <TextView android:id="@+id/end" style="@style/W.Muted" android:layout_marginTop="3dp" android:textSize="12dp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:orientation="vertical">
+        <TextView android:id="@+id/name" style="@style/W.Bold" android:textSize="14dp" />
+        <TextView android:id="@+id/detail" style="@style/W.Muted" android:layout_marginTop="3dp" android:textSize="12dp" />
+        <TextView android:id="@+id/warning" style="@style/W.Bold" android:layout_marginTop="3dp" android:textColor="@color/warn_text" android:textSize="12dp" />
+    </LinearLayout>
+    <TextView android:id="@+id/flight" style="@style/W" android:layout_width="wrap_content" android:layout_marginStart="8dp" android:textSize="12dp" />
+</LinearLayout>

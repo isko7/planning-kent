@@ -38,6 +38,8 @@
 
     function apply(theme) {
       root.setAttribute("data-theme", theme);
+      // Appli Android : les bords de l'écran suivent (android/, StartActivity.kt).
+      if (window.KentApp) window.KentApp.theme(theme === "dark");
       var toggle = document.getElementById("theme-toggle");
       if (toggle) {
         var label = theme === "dark" ? "Passer en mode clair" : "Passer en mode sombre";

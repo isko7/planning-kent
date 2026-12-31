@@ -1,0 +1,13 @@
+<resources>
+    <color name="bg">#121316</color>
+    <color name="card">#1b1c21</color>
+    <color name="text">#e6e7eb</color>
+    <color name="muted">#a0a2ab</color>
+    <color name="faint">#62646d</color>
+    <color name="line">#33353c</color>
+    <color name="soft">#2a2b31</color>
+    <color name="accent">#ff6b77</color>
+    <color name="warn_bg">#33260f</color>
+    <color name="warn_text">#f0b45a</color>
+    <color name="press">#33ffffff</color>
+</resources>

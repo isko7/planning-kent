@@ -31,7 +31,7 @@ def _draft_mark(mission):
     return " *" if mission["status"] == "brouillon" else ""
 
 
-def _build_event(mission, drivers_by_id):
+def build_event(mission, drivers_by_id):
     legs = mission.get("legs") or []
     # service_time_range() normalise ':' / 'h' et ignore les points de
     # contrôle sans horaire exploitable (même règle que la liste des OM).
@@ -219,7 +219,7 @@ def _week_events(monday, missions, drivers_by_id):
     week = [m for m in missions if first <= m["mission_date"] <= last]
     repo.attach_stops(repo.attach_legs(week))
     return [segment for mission in week
-            for segment in _split_across_days(_build_event(mission, drivers_by_id))
+            for segment in _split_across_days(build_event(mission, drivers_by_id))
             if first < segment["date"] <= last]
 
 
@@ -405,7 +405,7 @@ def calendar_feed():
 
     ics_events = []
     for mission in missions:
-        event = _build_event(mission, drivers_by_id)
+        event = build_event(mission, drivers_by_id)
         ics_event = {
             "mission_id": event["mission_id"],
             "title": f"{event['title']} — {event['driver_name']}",

@@ -1,0 +1,5 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:clipToOutline="true" android:theme="@style/Widget">
+    <LinearLayout android:id="@+id/row" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical" android:orientation="horizontal"
+        android:paddingStart="6dp" android:paddingEnd="6dp" />
+</FrameLayout>

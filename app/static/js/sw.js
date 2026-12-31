@@ -75,6 +75,9 @@ self.addEventListener("fetch", (event) => {
     else if (FILES.includes(path)) event.respondWith(caches.match(path).then((file) => file || fetch(request)));
     return;
   }
+  // Bouton Flightradar24 : le serveur peut répondre par une adresse qui ouvre
+  // l'appli du téléphone (app/app_links.py). Au navigateur de la suivre.
+  if (url.pathname.startsWith("/suivi-vol/fr24/")) return;
   const page = Promise.resolve(event.preloadResponse).then((preloaded) => preloaded || fetch(request));
   const orOffline = (response) =>
     response.catch(() => caches.match(OFFLINE_URL).then((offline) => offline || Response.error()));

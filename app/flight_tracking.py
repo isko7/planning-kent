@@ -198,6 +198,12 @@ def flightradar24_signature_ok(code, date_iso, signature):
     return hmac.compare_digest(_fr24_signature(code, date_iso), signature or "")
 
 
+def flight_may_be_live(date_iso):
+    """Le vol est de la veille, du jour ou du lendemain."""
+    day = parse_iso_date(str(date_iso or ""))
+    return bool(day and abs((day - now_paris().date()).days) <= 1)
+
+
 def flightradar24_destination(code, date_iso):
     """Où mène le bouton au moment du clic : la carte en direct si le vol
     est en l'air et que sa position est connue, sinon sa fiche. Les sources
@@ -205,7 +211,7 @@ def flightradar24_destination(code, date_iso):
     pour un vol de nuit) : avant, il n'y a rien à voir en direct."""
     fallback = flightradar24_url(code)
     day = parse_iso_date(date_iso)
-    if not day or abs((day - now_paris().date()).days) > 1:
+    if not flight_may_be_live(date_iso):
         return fallback
     if aerodatabox.enabled():
         try:

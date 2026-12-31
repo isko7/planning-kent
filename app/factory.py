@@ -7,6 +7,7 @@ from flask import Flask, flash, g, jsonify, redirect, request, url_for
 
 from app.config import SECRET_KEY, MAX_UPLOAD_MB
 from app import db
+from app.app_links import app_url
 from app.utils import register_jinja_filters
 
 
@@ -33,6 +34,7 @@ def create_app():
     from app.routes.settings import bp as settings_bp
     from app.routes.pwa import bp as pwa_bp
     from app.routes.tracking import bp as tracking_bp
+    from app.routes.widgets import bp as widgets_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(drivers_bp)
@@ -49,6 +51,7 @@ def create_app():
     app.register_blueprint(settings_bp)
     app.register_blueprint(pwa_bp)
     app.register_blueprint(tracking_bp)
+    app.register_blueprint(widgets_bp)
 
     _register_auth_guard(app)
     _wait_for_database(app)
@@ -189,7 +192,7 @@ def _register_auth_guard(app):
     @app.context_processor
     def inject_current_user():
         return {"current_user": current_user(), "is_admin": is_admin(),
-                "is_pickup_plan_only": is_pickup_plan_only()}
+                "is_pickup_plan_only": is_pickup_plan_only(), "app_url": app_url}
 
     @app.context_processor
     def inject_vehicle_alerts():

@@ -1,0 +1,19 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:clipToOutline="true" android:theme="@style/Widget" android:paddingStart="6dp" android:paddingEnd="6dp" android:paddingBottom="8dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="42dp" android:orientation="horizontal" android:gravity="center_vertical"
+            android:paddingStart="8dp">
+            <TextView android:id="@+id/title" style="@style/W.Bold" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center_vertical"
+                android:textSize="16dp" />
+            <TextView android:id="@+id/note" style="@style/W.Muted" android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="8dp" android:textSize="12dp" />
+            <ImageView android:id="@+id/prev" style="@style/W.Icon" android:src="@drawable/ic_left" android:contentDescription="@string/previous" />
+            <ImageView android:id="@+id/next" style="@style/W.Icon" android:src="@drawable/ic_right" android:contentDescription="@string/following" />
+            <ImageView android:id="@+id/refresh" style="@style/W.Icon" android:src="@drawable/ic_refresh" android:contentDescription="@string/refresh" />
+        </LinearLayout>
+        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <!-- Dessinée par Grid.kt ; par-dessus, un bouton invisible par jour. -->
+            <ImageView android:id="@+id/grid" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:importantForAccessibility="no" />
+            <LinearLayout android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

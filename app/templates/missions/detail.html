@@ -163,7 +163,7 @@
         <div class="value price-value">
           <span>{{ flight.icon }} {{ flight.text }}</span>
           {% if flight.url %}
-          <a href="{{ flight.url }}" target="_blank" rel="noopener" class="btn btn--blue btn--sm"
+          <a href="{{ app_url(flight.url) }}" target="_blank" rel="noopener" class="btn btn--blue btn--sm"
              title="Suivre ce vol sur le site de Paris Aéroport">Suivi Paris Aéroport ↗</a>
           {% endif %}
           {% if flight.fr24_url %}

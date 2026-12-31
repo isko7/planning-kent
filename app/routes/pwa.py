@@ -19,7 +19,9 @@ import hashlib
 import re
 from pathlib import Path
 
-from flask import Blueprint, Response, json, render_template, url_for
+from flask import Blueprint, Response, json, jsonify, render_template, url_for
+
+from app.config import ANDROID_CERT_SHA256
 
 bp = Blueprint("pwa", __name__)
 
@@ -82,6 +84,19 @@ def service_worker():
 def opening():
     from app.routes.planning import VIEWS
     return render_template("opening.html", theme_color=THEME_COLOR, views=VIEWS)
+
+
+@bp.route("/.well-known/assetlinks.json")
+def android_links():
+    """Lu par Android : l'appli signée avec cette clé ouvre les liens du
+    site. Liste vide tant que la clé n'est pas renseignée."""
+    if not ANDROID_CERT_SHA256:
+        return jsonify([])
+    return jsonify([{
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {"namespace": "android_app", "package_name": "com.kenttransports.planning",
+                   "sha256_cert_fingerprints": [ANDROID_CERT_SHA256]},
+    }])
 
 
 @bp.route("/hors-ligne")

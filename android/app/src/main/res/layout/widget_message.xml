@@ -1,0 +1,4 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:clipToOutline="true" android:theme="@style/Widget">
+    <TextView android:id="@+id/message" style="@style/W.Muted" android:layout_height="match_parent" android:gravity="center" android:maxLines="4" android:padding="14dp" android:textSize="14dp" />
+</FrameLayout>

@@ -710,19 +710,19 @@ def attach_legs(missions):
     return missions
 
 
-def attach_stops(missions):
+def attach_stops(missions, places=False):
     """Complète chaque mission de `missions` avec ses arrêts (`m['stops']`,
-    de quoi les mettre dans l'ordre de passage seulement), en une seule
-    requête IN comme attach_legs — pour les heures de prise en charge et de
-    dépose du planning."""
+    de quoi les mettre dans l'ordre de passage seulement, et leur lieu avec
+    `places`), en une seule requête IN comme attach_legs — pour les heures de
+    prise en charge et de dépose du planning."""
     if not missions:
         return missions
     ids = [m["id"] for m in missions]
     with get_db() as db:
         placeholders = ",".join(["?"] * len(ids))
         stops = rows_to_dicts(db.execute(
-            f"""SELECT mission_id, stop_type, stop_date, stop_time, bc_number FROM mission_stops
-                WHERE mission_id IN ({placeholders}) ORDER BY mission_id, position""",
+            f"""SELECT mission_id, stop_type, stop_date, stop_time, bc_number{", city, address" if places else ""}
+                FROM mission_stops WHERE mission_id IN ({placeholders}) ORDER BY mission_id, position""",
             ids,
         ).fetchall())
     by_mission = {}

@@ -1,0 +1,4 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" android:initialLayout="@layout/widget_loading"
+    android:previewImage="@drawable/preview_week" android:description="@string/week_note" android:configure="com.kenttransports.planning.WidgetDriverActivity" android:widgetFeatures="reconfigurable"
+    android:minWidth="320dp" android:minHeight="280dp" android:minResizeWidth="250dp" android:minResizeHeight="220dp" android:targetCellWidth="5" android:targetCellHeight="4"
+    android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen" android:updatePeriodMillis="0" tools:targetApi="31" />

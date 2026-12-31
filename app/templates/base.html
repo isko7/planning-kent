@@ -58,7 +58,7 @@
          ci-dessous ne sert qu'à refermer le panneau quand on clique
          ailleurs. La pastille d'alerte des contrôles techniques est reprise
          sur le résumé, sinon elle disparaîtrait tant que le menu est replié. #}
-      <details class="topbar__menu" {{ 'data-current' if request.blueprint in ('drivers', 'vehicles', 'clients', 'partners', 'addresses', 'templates_admin') }}>
+      <details class="topbar__menu" {{ 'data-current' if request.blueprint in ('drivers', 'vehicles', 'clients', 'partners', 'addresses', 'templates_admin', 'widgets') }}>
         <summary>Paramétrage{% if vehicle_ct_alerts %}<span class="topbar__count" title="{{ vehicle_ct_alerts }} contrôle(s) technique(s) à faire sous 30 jours">{{ vehicle_ct_alerts }}</span>{% endif %}</summary>
         <div class="topbar__menu-panel">
           <a href="{{ url_for('drivers.list_drivers_view') }}" class="{{ 'active' if request.blueprint == 'drivers' }}">Personnel</a>
@@ -69,10 +69,18 @@
           <div class="topbar__menu-sep" role="separator"></div>
           <a href="{{ url_for('addresses.list_addresses_view') }}" class="{{ 'active' if request.blueprint == 'addresses' }}">Adresses</a>
           <a href="{{ url_for('templates_admin.list_templates_view') }}" class="{{ 'active' if request.blueprint == 'templates_admin' }}">Templates</a>
+          <div class="topbar__menu-sep" role="separator"></div>
+          <a href="{{ url_for('widgets.page') }}" class="{{ 'active' if request.blueprint == 'widgets' }}">Appli et widgets</a>
         </div>
       </details>
       <a href="{{ url_for('tours.planner_view') }}" class="{{ 'active' if request.blueprint == 'tours' }}">Plan de ramassage</a>
       {% endif %}
+      {% endif %}
+      {# Appli et widgets du téléphone (administrateurs : dans « Paramétrage »,
+         le menu est déjà plein). Dans l'appli Android, ce lien ouvre ses
+         réglages (android/, StartActivity.kt). #}
+      {% if current_user and not is_admin and not current_user.must_change_password %}
+      <a href="{{ url_for('widgets.page') }}" class="{{ 'active' if request.blueprint == 'widgets' }}">Appli</a>
       {% endif %}
     </nav>
     {% if current_user %}

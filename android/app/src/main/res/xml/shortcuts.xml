@@ -1,0 +1,8 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="flight" android:icon="@drawable/shortcut_flight" android:shortcutShortLabel="@string/search_name">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.kenttransports.planning" android:targetClass="com.kenttransports.planning.FlightSearchActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="settings" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/settings">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.kenttransports.planning" android:targetClass="com.kenttransports.planning.SettingsActivity" />
+    </shortcut>
+</shortcuts>

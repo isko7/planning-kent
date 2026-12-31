@@ -1,0 +1,9 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+    <FrameLayout android:id="@+id/d1" style="@style/Cell" />
+    <FrameLayout android:id="@+id/d2" style="@style/Cell" />
+    <FrameLayout android:id="@+id/d3" style="@style/Cell" />
+    <FrameLayout android:id="@+id/d4" style="@style/Cell" />
+    <FrameLayout android:id="@+id/d5" style="@style/Cell" />
+    <FrameLayout android:id="@+id/d6" style="@style/Cell" />
+    <FrameLayout android:id="@+id/d7" style="@style/Cell" />
+</LinearLayout>

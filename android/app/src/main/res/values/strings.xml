@@ -1,0 +1,93 @@
+<resources>
+    <string name="app_name">KENT Planning</string>
+
+    <!-- Ouverture du site -->
+    <string name="no_network">Pas de connexion. Vérifiez le réseau, puis réessayez.</string>
+    <string name="retry">Réessayer</string>
+    <string name="document_failed">Le document n\'a pas pu être téléchargé.</string>
+    <string name="no_app">Aucune application du téléphone ne peut ouvrir ce lien.</string>
+    <string name="number_copied">%1$s copié : collez-le dans la recherche.</string>
+
+    <!-- Réglages -->
+    <string name="settings">Widgets et mise à jour</string>
+    <string name="widgets">Widgets</string>
+    <string name="widgets_admin">Touchez un widget pour l\'ajouter à l\'écran d\'accueil. Les missions y sont relues toutes les heures.</string>
+    <string name="widgets_own">Touchez un widget pour l\'ajouter à l\'écran d\'accueil. Il montre vos missions, relues toutes les heures.</string>
+    <string name="widgets_by_hand">Appuyez longtemps sur l\'écran d\'accueil, puis touchez Widgets et KENT Planning.</string>
+    <string name="widgets_sign_in">Connectez-vous d\'abord : les widgets montrent les missions de votre compte.</string>
+    <string name="choose_driver">Missions à afficher</string>
+    <string name="all_drivers">Tous les chauffeurs</string>
+    <string name="notify">Mises à jour</string>
+    <string name="notify_note">Une notification vous prévient quand une nouvelle version de l\'appli est prête.</string>
+    <string name="notify_allow">Autoriser la notification</string>
+    <string name="open">Ouvrir le planning</string>
+    <string name="version">Version %1$s</string>
+    <string name="channel_update">Mises à jour</string>
+    <string name="update_available">Nouvelle version de l\'appli</string>
+    <string name="update_tap">Touchez pour l\'installer.</string>
+    <string name="update_install">Installer</string>
+    <string name="update_busy">Téléchargement…</string>
+    <string name="update_allow">Autorisez l\'installation, puis revenez ici.</string>
+    <string name="update_failed">La mise à jour n\'a pas pu être installée.</string>
+    <string name="later">Plus tard</string>
+
+    <!-- Widgets : noms et descriptions dans la liste du téléphone -->
+    <string name="month_name">Calendrier du mois</string>
+    <string name="month_note">Les missions du mois, aux couleurs des chauffeurs.</string>
+    <string name="week_name">Semaine</string>
+    <string name="week_note">Les missions de la semaine, jour par jour, avec leur heure.</string>
+    <string name="list_name">Missions à venir</string>
+    <string name="list_note">La liste des prochaines missions, à faire défiler.</string>
+    <string name="next_name">Prochaine mission</string>
+    <string name="next_note">Horaire, véhicule, lieu de prise en charge et vol de la mission en cours ou de la prochaine.</string>
+    <string name="search_name">Recherche de vol</string>
+    <string name="search_note">Suivre un vol par son numéro, ou ouvrir les arrivées et départs de Roissy et d\'Orly.</string>
+    <string name="flights_name">Vols à suivre</string>
+    <string name="flights_note">Les vols des missions de la semaine, avec Flightradar24 et Paris Aéroport.</string>
+    <string name="check_name">À vérifier</string>
+    <string name="check_note">Missions des sept prochains jours encore en brouillon, sans véhicule, sans horaire ou pas envoyées.</string>
+    <string name="shortcuts_name">Raccourcis</string>
+    <string name="shortcuts_note">Planning, missions, recherche de vol en un appui.</string>
+
+    <!-- Widgets : textes -->
+    <string name="sign_in">Ouvrez l\'appli et connectez-vous pour voir les missions ici.</string>
+    <string name="waiting">Chargement des missions…</string>
+    <string name="no_planning">Votre compte n\'a pas de planning à afficher.</string>
+    <string name="admin_only">Ce widget est réservé aux administrateurs.</string>
+    <string name="stale">Lu le %1$s</string>
+    <string name="refresh">Actualiser</string>
+    <string name="previous">Précédent</string>
+    <string name="following">Suivant</string>
+    <string name="no_mission">Aucune mission à venir.</string>
+    <string name="no_flight">Aucun vol à suivre dans les prochains jours.</string>
+    <string name="nothing_to_check">Rien à vérifier pour les sept prochains jours.</string>
+    <string name="today">Aujourd\'hui</string>
+    <string name="tomorrow">Demain</string>
+    <string name="yesterday">Hier</string>
+    <string name="next_on">Prochaine mission · %1$s</string>
+    <string name="running">En cours</string>
+    <string name="running_until">En cours, jusqu\'à %1$s</string>
+    <string name="no_time">Sans horaire</string>
+    <string name="go">Y aller</string>
+    <string name="fr24">FR24</string>
+    <string name="adp">ADP</string>
+    <string name="go_new">Nouvel OM</string>
+    <string name="go_planning">Planning</string>
+    <string name="go_missions">Missions</string>
+    <string name="go_flight">Vol</string>
+    <string name="go_tours">Tournées</string>
+    <string name="arrivals_cdg">Arr. CDG</string>
+    <string name="departures_cdg">Dép. CDG</string>
+    <string name="arrivals_ory">Arr. Orly</string>
+    <string name="departures_ory">Dép. Orly</string>
+
+    <!-- Recherche de vol -->
+    <string name="flight_hint">Numéro de vol</string>
+    <string name="flight_bad">Numéro de vol attendu : deux ou trois lettres, puis des chiffres.</string>
+    <string name="other_day">Autre…</string>
+    <string name="track">Suivre ce vol</string>
+    <string name="on_fr24">Ouvrir dans Flightradar24</string>
+    <string name="boards">Vols d\'un aéroport</string>
+    <string name="arrivals">Arrivées</string>
+    <string name="departures">Départs</string>
+</resources>
