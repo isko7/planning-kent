@@ -16,7 +16,8 @@ from app.pdf_service import (
 )
 from app.email_service import (send_mission_email, send_bulk_email,
                                send_followup_email, EmailError)
-from app.flight_tracking import flightradar24_click_params
+from app.app_links import direct_link
+from app.flight_tracking import flight_may_be_live, flightradar24_click_params, flightradar24_url
 from app.flights import (FlightLookupError, ensure_flight_route, lookup_flight, paris_aeroport_flight_url,
                          search_flights)
 from app.places import MissionPlaces, parse_coordinates, places_for_page, split_place
@@ -771,8 +772,17 @@ def _flight_display(mission):
         "url": paris_aeroport_flight_url(mission.get("flight_number"), mission.get("mission_date"),
                                          direction=direction, route=ensure_flight_route(mission),
                                          airport=airport),
-        "fr24_url": flightradar24_button_url(mission.get("flight_number"), mission.get("mission_date")),
+        "fr24_url": _fr24_page_url(mission),
     }
+
+
+def _fr24_page_url(mission):
+    """Bouton Flightradar24 de la fiche. Sur iPhone, l'adresse de
+    Flightradar24 elle-même (elle seule ouvre son appli), sauf autour du jour
+    du vol : le clic doit alors choisir entre la carte en direct et la fiche."""
+    number, day = mission.get("flight_number"), mission.get("mission_date")
+    through_us = flightradar24_button_url(number, day)
+    return through_us if flight_may_be_live(day) else direct_link(through_us, flightradar24_url(number))
 
 
 def flightradar24_button_url(number, day, absolute=False):

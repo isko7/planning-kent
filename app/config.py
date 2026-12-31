@@ -73,6 +73,16 @@ BOOTSTRAP_USERNAME = env("BOOTSTRAP_USERNAME") or "ikilinc"
 BOOTSTRAP_PASSWORD = env("BOOTSTRAP_PASSWORD") or "kent2026"
 
 
+# --- Appli Android (dépôt planning-kent-android) ----------------------
+# Où la télécharger, et l'empreinte SHA-256 de la clé qui la signe
+# (« AA:BB:… », affichée par son script outils/creer-cle.sh) : avec elle, les
+# liens vers le site ouvrent l'appli quand elle est installée. Ni l'une ni
+# l'autre n'est secrète.
+ANDROID_APK_URL = env("ANDROID_APK_URL") or (
+    "https://github.com/isko7/planning-kent-android/releases/latest/download/planning-kent.apk")
+ANDROID_CERT_SHA256 = (env("ANDROID_CERT_SHA256") or (
+    "07:3E:32:7E:F1:02:3E:2D:26:E2:41:59:6E:83:84:AD:71:F1:23:0D:02:B5:55:01:C6:86:E9:29:2C:2E:92:06")).strip().upper()
+
 # Taille max d'une pièce jointe uploadée. Attention : au-delà de la valeur
 # de `max_allowed_packet` de votre serveur MySQL (souvent 4 à 16 Mo sur les
 # offres managées), l'insertion du LONGBLOB échouera.

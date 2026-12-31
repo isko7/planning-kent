@@ -9,6 +9,7 @@ voyageurs.
 """
 from flask import Blueprint, abort, redirect, render_template, request, url_for
 
+from app.app_links import app_url, direct_link
 from app.flight_tracking import (ARRIVALS, DEPARTURES, airport_board, flightradar24_destination,
                                  flightradar24_signature_ok, track_flight)
 from app.flights import FlightLookupError
@@ -27,7 +28,7 @@ def flightradar24(code, date, sig):
     (app.auth.PUBLIC_ENDPOINTS) mais signée : voir flight_tracking."""
     if not flightradar24_signature_ok(code, date, sig):
         abort(404)
-    return redirect(flightradar24_destination(code, date))
+    return redirect(app_url(flightradar24_destination(code, date)))
 
 
 @bp.route("/")
@@ -64,4 +65,4 @@ def index():
         error = str(e)
     return render_template("tracking/index.html", mode=mode, form=form, result=result, board=board,
                            error=error, quick_airports=QUICK_AIRPORTS, arrivals=ARRIVALS,
-                           departures=DEPARTURES, refresh_url=url_for("tracking.index", **args))
+                           departures=DEPARTURES, direct_link=direct_link, refresh_url=url_for("tracking.index", **args))

@@ -221,6 +221,16 @@ a:hover { text-decoration: underline; }
 }
 .card h2 { font-size: 15px; margin: 0 0 14px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--ink-soft); }
 
+/* ----------------------------------------------------- appli et widgets */
+.app-how > summary { cursor: pointer; font-size: 16px; font-weight: 700; }
+.app-how li { margin-bottom: 6px; }
+.app-how h2 { margin-top: 18px; }
+.app-how .hint { color: var(--muted); font-size: 13px; }
+.app-params { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 14px 0; }
+.app-params dt { font-weight: 700; }
+.app-params dd { margin: 0; }
+.app-params span { color: var(--muted); }
+
 /* --------------------------------------------------------------- flash */
 .flash { padding: 11px 16px; border-radius: var(--radius); margin-bottom: 18px; font-size: 14px; font-weight: 600; }
 .flash--success { background: var(--ok-bg); color: var(--ok-text); }

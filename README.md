@@ -432,6 +432,13 @@ Déployée sur **Vercel** (fonctions serverless), base **MySQL**.
   au chauffeur** (ordre de mission, « Envoyer l'itinéraire ») portent,
   après l'itinéraire, un bloc « Suivi du vol » avec les deux mêmes boutons.
   Partout, Paris Aéroport est en **bleu** et Flightradar24 en **jaune**.
+  **Sur téléphone, chacun ouvre son appli si elle est installée**, le site
+  sinon (`app/app_links.py`) : dans l'appli KENT pour Android, dans Chrome et
+  ses proches, et sur iPhone. Flightradar24 déclare ces liens comme les siens
+  sur les deux systèmes ; Paris Aéroport ne le déclare pas publiquement : si
+  son appli ne prend pas l'adresse, l'appli KENT l'ouvre quand même et copie
+  le numéro du vol, un navigateur ouvre le site. Dans un email ou un PDF,
+  c'est l'appli de messagerie qui choisit.
   **Le bouton Flightradar24 décide au clic** : il passe par une adresse de
   l'application (`/suivi-vol/fr24/…`) qui regarde où en est le vol — en
   l'air avec sa position connue, la **carte en direct centrée sur
@@ -714,6 +721,7 @@ Dans *Project → Settings → Environment Variables* :
 | `AERODATABOX_API_KEY` | clé AeroDataBox, première source de vols (AirLabs prend le relais). S'abonner à AeroDataBox sur RapidAPI (offre gratuite « Basic » pour commencer) et copier la clé X-RapidAPI-Key. Vide = AirLabs seul |
 | `AERODATABOX_API_URL` | à laisser vide avec une clé RapidAPI ; `https://prod.api.market/api/v1/aedbx/aerodatabox` avec une clé API.market |
 | `AIRLABS_API_KEY` | clé AirLabs (recherche de vol : « ✈ Rechercher », « 🔎 Trouver le vol », « ✈ Vérifier »). Créer un compte sur airlabs.co (formule gratuite) et copier la clé de l'API. Vide = recherches désactivées, vol saisi à la main |
+| `ANDROID_CERT_SHA256` | empreinte de la clé de signature de l'appli Android ; à renseigner seulement si la clé change (l'actuelle est dans `app/config.py`) |
 | `COMPANY_*`, `OM_LEGAL_REF`, `BC_LEGAL_REF` | si différent des valeurs par défaut (voir `.env.example`) |
 
 ### Microsoft 365 / Exchange Online (`SMTP_AUTH_METHOD=oauth2_o365`)
@@ -883,6 +891,16 @@ Les routes qui portent déjà leur propre secret restent hors connexion :
 
 ### 6. Application sur téléphone
 
+Le menu **Appli** du site (`/appli/` ; dans **Paramétrage** pour un
+administrateur) montre à chacun la marche à suivre pour
+son téléphone. Trois possibilités :
+
+- le **site installé** (ci-dessous), sur tous les appareils, sans widgets ;
+- l'**appli Android**, avec ses widgets ;
+- les **widgets iPhone**, dans l'appli gratuite Scriptable.
+
+#### Site installé
+
 Le site s'installe comme une application, sans passer par les stores
 (`app/routes/pwa.py`) : icône KENT sur l'écran d'accueil, ouverture en
 plein écran, sans barre d'adresse.
@@ -906,11 +924,55 @@ se réveille ; les missions s'y posent à leur arrivée. Cet écran est gardé s
 le téléphone et ne contient aucune donnée.
 
 Sans réseau, l'application affiche une page « Pas de connexion » au lieu
-de l'erreur du navigateur. Aucune donnée n'est gardée sur le téléphone : le
-planning affiché est toujours celui du serveur. Sur iPhone, les liens qui
+de l'erreur du navigateur. Le site installé ne garde aucune donnée sur le
+téléphone : le planning affiché est toujours celui du serveur. Sur iPhone, les liens qui
 ouvrent un nouvel onglet (« Voir le PDF », œil du planning) s'ouvrent dans
 l'application, pour garder la session ; le geste de retour (glisser depuis
 le bord gauche) ramène à la page d'avant.
+
+#### Widgets
+
+| Widget | Contenu |
+|---|---|
+| Calendrier du mois | noms des missions aux couleurs des chauffeurs, « * » pour un brouillon ; un appui sur un jour ouvre l'agenda du site |
+| Semaine | un jour par ligne, les missions avec leur heure |
+| Missions à venir | la liste, jour par jour |
+| Prochaine mission | en cours ou à venir : horaire, véhicule, lieu et « Y aller », vol |
+| Recherche de vol | numéro et jour, ou les arrivées et départs de Roissy, d'Orly et de Beauvais |
+| Vols à suivre | les vols des missions des huit prochains jours, avec Flightradar24 et Paris Aéroport |
+| À vérifier | administrateurs : missions des sept prochains jours en brouillon, sans véhicule, sans horaire ou pas envoyées (à deux jours du départ) ; contrôles techniques |
+| Raccourcis | Android : Nouvel OM, Planning, Missions, Vol, Tournées |
+
+Un **chauffeur** n'y voit que ses missions. Un **administrateur** voit celles
+de tous, ou d'un seul chauffeur choisi en posant le widget. Les comptes du
+Plan de Ramassage n'ont pas de widgets.
+
+`/appli/widgets.json` (`app/widgets.py`) donne d'un coup les missions du mois
+précédent au mois suivant : le téléphone les relit toutes les heures et
+redessine ses widgets seul. Aucune source de vols n'est interrogée. L'accès
+passe par un **jeton propre aux widgets** (`issue_widget_token`, `app/auth.py`)
+qui ne lit que ces missions et n'ouvre pas de session ; il cesse de marcher
+quand le mot de passe change ou que l'accès est retiré. Les missions sont donc
+gardées sur le téléphone ; l'appli Android les efface à la déconnexion.
+
+#### Appli Android
+
+Elle a son propre dépôt,
+[planning-kent-android](https://github.com/isko7/planning-kent-android) : le
+site en plein écran et les widgets natifs, au thème et à l'opacité réglables,
+publiés hors Play Store. Son README donne la marche à suivre pour la publier. De
+ce côté-ci, l'empreinte de sa clé (`ANDROID_CERT_SHA256`, dans `app/config.py`)
+fait ouvrir les liens du site dans l'appli.
+
+#### Widgets iPhone
+
+`app/templates/widgets/iphone.js`, un script pour Scriptable que chacun copie
+depuis la page **Appli**, avec son jeton dedans. Le « Parameter » du widget dit
+ce qu'il montre : `mois`, `semaine`, `missions`, `prochaine`, `vols`,
+`recherche`, `verifier`, suivi au besoin du nom d'un chauffeur (`mois Exemple`),
+puis de `clair` ou `sombre` pour imposer un thème. Le script se remet à jour seul
+chaque jour. iOS décide du moment où il redessine un widget, et n'y permet ni
+flèches, ni défilement, ni fond transparent.
 
 ---
 
@@ -958,6 +1020,8 @@ app/
   flights.py           vols : recherche (AeroDataBox, puis AirLabs), lien de suivi Paris Aéroport
   flight_tracking.py   vols : page « Suivi de vol » (un vol, tableau d'un aéroport)
   aerodatabox.py       vols : première source, AeroDataBox
+  app_links.py         liens Flightradar24 / Paris Aéroport : leur appli si elle est là
+  widgets.py           missions données aux widgets des téléphones
   utils.py             formats de date/heure en français
   routes/              blueprints Flask (pwa.py : application installable)
   templates/           pages Jinja2 (interface web)

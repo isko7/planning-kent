@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{# Installer l'appli et les widgets : une partie par appareil, celle du
+   téléphone utilisé ouverte. Dans l'appli Android, le menu « Appli » mène à
+   ses propres réglages : cette page n'y est pas affichée. #}
+{% block title %}Appli et widgets{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Appli et widgets</h1>
+    <div class="sub">Le planning sur l'écran d'accueil de votre téléphone.</div>
+  </div>
+</div>
+
+<details class="card app-how" data-os="android" open>
+  <summary>Android</summary>
+  <p>Le planning en plein écran{% if has_planning %}, avec ses widgets{% endif %}. Les boutons Flightradar24 et Paris Aéroport ouvrent leur appli si elle est installée.</p>
+  <p><a class="btn btn--primary" href="{{ apk_url }}">Télécharger l'appli</a></p>
+  <ol>
+    <li>Ouvrez le fichier <strong>planning-kent.apk</strong> une fois téléchargé.</li>
+    <li>Android demande si vous faites confiance à cette source : autorisez-la, puis touchez <strong>Installer</strong>.</li>
+    <li>Ouvrez l'appli et connectez-vous.{% if has_planning %} Pour les widgets : menu <strong>{{ 'Paramétrage → Appli et widgets' if is_admin else 'Appli' }}</strong>, ou appui long sur l'écran d'accueil puis <strong>Widgets</strong>.{% endif %}</li>
+  </ol>
+  <p class="hint">Les versions suivantes se proposent toutes seules.</p>
+</details>
+
+<details class="card app-how" data-os="ios" open>
+  <summary>iPhone, iPad</summary>
+  <h2>L'appli</h2>
+  <ol>
+    <li>Dans Safari, touchez <strong>Partager</strong>.</li>
+    <li>Choisissez <strong>Sur l'écran d'accueil</strong>, puis <strong>Ajouter</strong>.</li>
+  </ol>
+  {% if has_planning %}
+  <h2>Les widgets</h2>
+  <p>Ils passent par Scriptable, une appli gratuite.</p>
+  <ol>
+    <li><a href="https://apps.apple.com/app/id1405459188" target="_blank" rel="noopener">Installez Scriptable</a>.</li>
+    <li>Copiez votre script : <button type="button" class="btn btn--primary btn--sm" id="copy-widget">Copier le script</button></li>
+    <li>Dans Scriptable, touchez <strong>+</strong> et collez le script. Touchez le nom en haut pour l'appeler <strong>KENT</strong>.</li>
+    <li>Appuyez longtemps sur l'écran d'accueil et ajoutez un widget <strong>Scriptable</strong>.</li>
+    <li>Appuyez longtemps sur ce widget, puis <strong>Modifier le widget</strong> : dans <strong>Script</strong>, choisissez KENT ; dans <strong>Parameter</strong>, écrivez ce qu'il doit montrer.</li>
+  </ol>
+  <dl class="app-params">
+    <dt>mois</dt><dd>Le calendrier du mois <span>(grand)</span></dd>
+    <dt>semaine</dt><dd>La semaine, jour par jour <span>(grand)</span></dd>
+    <dt>missions</dt><dd>Les missions à venir <span>(moyen ou grand)</span></dd>
+    <dt>prochaine</dt><dd>La prochaine mission <span>(petit, moyen ou écran verrouillé)</span></dd>
+    <dt>vols</dt><dd>Les vols de vos missions <span>(moyen ou grand)</span></dd>
+    <dt>recherche</dt><dd>La recherche d'un vol <span>(petit ou moyen)</span></dd>
+    {% if is_admin %}
+    <dt>verifier</dt><dd>Ce qui manque aux prochaines missions <span>(moyen ou grand)</span></dd>
+    {% endif %}
+  </dl>
+  {% if is_admin %}
+  <p class="hint">Un seul chauffeur : ajoutez son nom, par exemple <strong>mois Exemple</strong>.</p>
+  {% endif %}
+  <p class="hint">Le widget suit le thème de l'iPhone. Pour en imposer un, finissez par <strong>clair</strong> ou <strong>sombre</strong>, par exemple <strong>mois sombre</strong>.</p>
+  <p class="hint">Un appui sur un widget ouvre le site dans Safari : connectez-vous-y une fois.</p>
+  <p class="hint">Ce script est personnel : il montre vos missions, ne le partagez pas. Changer votre mot de passe l'arrête ; il suffit alors de le copier à nouveau.</p>
+  {% endif %}
+</details>
+
+<details class="card app-how" data-os="computer" open>
+  <summary>Ordinateur</summary>
+  <p>Dans Chrome ou Edge, cliquez sur l'icône d'installation, à droite de la barre d'adresse. Il n'y a pas de widgets sur ordinateur.</p>
+</details>
+
+<script>
+  (function () {
+    // Seul le mode d'emploi de cet appareil reste ouvert, et passe en premier.
+    var ua = navigator.userAgent, os = /android/i.test(ua) ? "android"
+      : /iphone|ipad|ipod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ? "ios" : "computer";
+    var parts = document.querySelectorAll("[data-os]"), first = parts[0];
+    parts.forEach(function (part) {
+      part.open = part.dataset.os === os;
+      if (part.open && part !== first) first.parentNode.insertBefore(part, first);
+    });
+
+    var copy = document.getElementById("copy-widget");
+    if (!copy) return;
+    var label = copy.textContent;
+    copy.addEventListener("click", function () {
+      // Safari n'autorise la copie que pendant l'appui : on lui donne le texte à venir, pas le texte reçu.
+      var text = fetch("{{ url_for('widgets.iphone_script') }}", { headers: { "X-Requested-With": "XMLHttpRequest" } })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); });
+      var done = window.ClipboardItem && navigator.clipboard && navigator.clipboard.write
+        ? navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then(function (s) { return new Blob([s], { type: "text/plain" }); }) })])
+        : text.then(function (s) { return navigator.clipboard.writeText(s); });
+      done.then(function () { copy.textContent = "Script copié"; }, function () { copy.textContent = "Copie impossible, réessayez"; })
+        .then(function () { setTimeout(function () { copy.textContent = label; }, 4000); });
+    });
+  })();
+</script>
+{% endblock %}
