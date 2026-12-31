@@ -970,9 +970,12 @@ fait ouvrir les liens du site dans l'appli.
 depuis la page **Appli**, avec son jeton dedans. Le « Parameter » du widget dit
 ce qu'il montre : `mois`, `semaine`, `missions`, `prochaine`, `vols`,
 `recherche`, `verifier`, suivi au besoin du nom d'un chauffeur (`mois Exemple`),
-puis de `clair` ou `sombre` pour imposer un thème. Le script se remet à jour seul
-chaque jour. iOS décide du moment où il redessine un widget, et n'y permet ni
-flèches, ni défilement, ni fond transparent.
+puis de `clair` ou `sombre` pour imposer un thème. Le titre du widget convient
+aussi (« Calendrier du mois »). Le script se remet à jour seul chaque jour, ou dès
+qu'on l'ouvre dans Scriptable. iOS décide du moment où il redessine un widget, et
+n'y permet ni flèches, ni défilement, ni fond transparent. Il lui donne peu de
+mémoire : un widget trop chargé reste blanc, d'où les missions des calendriers
+dessinées en images.
 
 ---
 
