@@ -89,9 +89,7 @@ def opening():
 @bp.route("/.well-known/assetlinks.json")
 def android_links():
     """Lu par Android : l'appli signée avec cette clé ouvre les liens du
-    site. Liste vide tant que la clé n'est pas renseignée."""
-    if not ANDROID_CERT_SHA256:
-        return jsonify([])
+    site."""
     return jsonify([{
         "relation": ["delegate_permission/common.handle_all_urls"],
         "target": {"namespace": "android_app", "package_name": "com.kenttransports.planning",

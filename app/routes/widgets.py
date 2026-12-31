@@ -15,7 +15,7 @@ from pathlib import Path
 from flask import Blueprint, Response, json, jsonify, render_template, request
 
 from app.auth import current_user, is_pickup_plan_account, issue_widget_token, must_change_password, widget_account
-from app.config import ANDROID_APK_URL, ANDROID_CERT_SHA256
+from app.config import ANDROID_APK_URL
 from app.widgets import widget_data
 
 bp = Blueprint("widgets", __name__, url_prefix="/appli")
@@ -42,8 +42,7 @@ def _refused():
 
 @bp.route("/")
 def page():
-    # Sans l'empreinte de sa clé de signature, l'appli Android n'est pas publiée.
-    return render_template("widgets/index.html", apk_url=ANDROID_APK_URL if ANDROID_CERT_SHA256 else None,
+    return render_template("widgets/index.html", apk_url=ANDROID_APK_URL,
                            has_planning=not is_pickup_plan_account(current_user()))
 
 

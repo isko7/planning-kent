@@ -14,7 +14,6 @@
 <details class="card app-how" data-os="android" open>
   <summary>Android</summary>
   <p>Le planning en plein écran{% if has_planning %}, avec ses widgets{% endif %}. Les boutons Flightradar24 et Paris Aéroport ouvrent leur appli si elle est installée.</p>
-  {% if apk_url %}
   <p><a class="btn btn--primary" href="{{ apk_url }}">Télécharger l'appli</a></p>
   <ol>
     <li>Ouvrez le fichier <strong>planning-kent.apk</strong> une fois téléchargé.</li>
@@ -22,9 +21,6 @@
     <li>Ouvrez l'appli et connectez-vous.{% if has_planning %} Pour les widgets : menu <strong>{{ 'Paramétrage → Appli et widgets' if is_admin else 'Appli' }}</strong>, ou appui long sur l'écran d'accueil puis <strong>Widgets</strong>.{% endif %}</li>
   </ol>
   <p class="hint">Les versions suivantes se proposent toutes seules.</p>
-  {% else %}
-  <p>Elle n'est pas encore publiée. En attendant, dans Chrome : menu <strong>⋮</strong>, puis <strong>Installer l'application</strong>.</p>
-  {% endif %}
 </details>
 
 <details class="card app-how" data-os="ios" open>

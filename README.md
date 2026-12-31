@@ -721,7 +721,7 @@ Dans *Project → Settings → Environment Variables* :
 | `AERODATABOX_API_KEY` | clé AeroDataBox, première source de vols (AirLabs prend le relais). S'abonner à AeroDataBox sur RapidAPI (offre gratuite « Basic » pour commencer) et copier la clé X-RapidAPI-Key. Vide = AirLabs seul |
 | `AERODATABOX_API_URL` | à laisser vide avec une clé RapidAPI ; `https://prod.api.market/api/v1/aedbx/aerodatabox` avec une clé API.market |
 | `AIRLABS_API_KEY` | clé AirLabs (recherche de vol : « ✈ Rechercher », « 🔎 Trouver le vol », « ✈ Vérifier »). Créer un compte sur airlabs.co (formule gratuite) et copier la clé de l'API. Vide = recherches désactivées, vol saisi à la main |
-| `ANDROID_CERT_SHA256` | empreinte de la clé de signature de l'appli Android (voir §6). Vide = appli pas encore publiée |
+| `ANDROID_CERT_SHA256` | empreinte de la clé de signature de l'appli Android ; à renseigner seulement si la clé change (l'actuelle est dans `app/config.py`) |
 | `COMPANY_*`, `OM_LEGAL_REF`, `BC_LEGAL_REF` | si différent des valeurs par défaut (voir `.env.example`) |
 
 ### Microsoft 365 / Exchange Online (`SMTP_AUTH_METHOD=oauth2_o365`)
@@ -960,9 +960,9 @@ gardées sur le téléphone ; l'appli Android les efface à la déconnexion.
 Elle a son propre dépôt,
 [planning-kent-android](https://github.com/isko7/planning-kent-android) : le
 site en plein écran et les widgets natifs, publiés hors Play Store. Son README
-donne la marche à suivre pour la publier. De ce côté-ci, `ANDROID_CERT_SHA256`
-affiche le téléchargement sur la page **Appli** et fait ouvrir les liens du site
-dans l'appli.
+donne la marche à suivre pour la publier. De ce côté-ci, l'empreinte de sa clé
+(`ANDROID_CERT_SHA256`, dans `app/config.py`) fait ouvrir les liens du site dans
+l'appli.
 
 #### Widgets iPhone
 
