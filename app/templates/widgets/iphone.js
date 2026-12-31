@@ -11,15 +11,15 @@ const MINUTE = 60 * 1000, HOUR = 60 * MINUTE;
 const DAYS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
 
 // Ce que montre un widget : le premier mot de son « Parameter ». Un administrateur peut ajouter le nom d'un chauffeur.
-// Le dernier mot peut être « clair » ou « sombre » ; sinon, le widget suit le thème de l'iPhone.
+// Son titre convient aussi, comme les façons de le dire de `also`. Le dernier mot peut être « clair » ou « sombre » ; sinon, le widget suit le thème de l'iPhone.
 const VIEWS = {
-  mois: { title: "Calendrier du mois", draw: month, large: true, family: "large" },
-  semaine: { title: "Semaine", draw: week, large: true, family: "large" },
+  mois: { title: "Calendrier du mois", draw: month, large: true, family: "large", also: ["calendrier mensuel", "calendrier", "mensuel"] },
+  semaine: { title: "Semaine", draw: week, large: true, family: "large", also: ["semaine, jour par jour", "calendrier de la semaine", "hebdo"] },
   missions: { title: "Missions à venir", draw: list, family: "large" },
   prochaine: { title: "Prochaine mission", draw: next, family: "medium" },
-  vols: { title: "Vols à suivre", draw: flights, family: "medium" },
-  recherche: { title: "Recherche de vol", draw: search, family: "medium" },
-  verifier: { title: "À vérifier", draw: check, family: "large", admin: true },
+  vols: { title: "Vols à suivre", draw: flights, family: "medium", also: ["vols de vos missions"] },
+  recherche: { title: "Recherche de vol", draw: search, family: "medium", also: ["recherche d'un vol"] },
+  verifier: { title: "À vérifier", draw: check, family: "large", admin: true, also: ["ce qui manque aux prochaines missions", "missions à vérifier"] },
 };
 
 // Couleur en clair, couleur en sombre.
@@ -181,7 +181,7 @@ function empty(widget, value) {
   widget.addSpacer();
   const row = widget.addStack();
   row.addSpacer();
-  const t = text(row, value, 14, { color: COLORS.muted, lines: 4, scale: 0.7 });
+  const t = text(row, value, 14, { color: COLORS.muted, lines: 6, scale: 0.7 });
   t.centerAlignText();
   row.addSpacer();
   widget.addSpacer();
@@ -465,14 +465,25 @@ async function askFlight() {
 }
 
 // ---------------------------------------------------------------- choix du widget
+/** Ce que demande un « Parameter » : { key, driver, theme }, vides s'il n'en dit rien. */
+function understand(parameter) {
+  const simple = (s) => plain(s).replace(/’/g, "'").replace(/[«»"“”.,:;]+/g, " ").replace(/\s+/g, " ").trim();
+  const words = simple(parameter).split(" "), theme = ["clair", "sombre"].includes(words[words.length - 1]) ? words.pop() : "";
+  const asked = words.join(" ").replace(/^(les?|la) /, "");
+  // Le mot ou le titre d'un widget, le plus long d'abord : « Calendrier du mois Exemple » se lit « mois Exemple ».
+  const known = Object.entries(VIEWS).flatMap(([key, v]) => [key, v.title, ...(v.also || [])].map((s) => [simple(s), key])).sort((a, b) => b[0].length - a[0].length);
+  const found = known.find(([s]) => asked === s || asked.startsWith(s + " "));
+  if (found) return { key: found[1], driver: asked.slice(found[0].length).trim(), theme };
+  const [first, ...rest] = asked.split(" "), near = Object.keys(VIEWS).find((k) => first && (k.startsWith(first) || first.startsWith(k)));
+  return near ? { key: near, driver: rest.join(" "), theme } : { key: "", driver: asked, theme };
+}
+
 async function build(family, parameter) {
-  const widget = new ListWidget();
-  const asked = plain(parameter).split(/\s+/), lock = family.startsWith("accessory");
-  paint(["clair", "sombre"].includes(asked[asked.length - 1]) ? asked.pop() : "");
-  const [first, ...rest] = asked;
+  const widget = new ListWidget(), lock = family.startsWith("accessory");
+  const { key, driver, theme } = understand(parameter);
+  paint(theme);
   if (!lock) widget.backgroundColor = COLORS.card;
-  const key = Object.keys(VIEWS).find((k) => first && (k === first || k.startsWith(first) || first.startsWith(k))) || (family === "large" || family === "extraLarge" ? "mois" : "prochaine");
-  const view = VIEWS[lock ? "prochaine" : key], driver = first && !(key === first || key.startsWith(first) || first.startsWith(key)) ? asked.join(" ") : rest.join(" ");
+  const view = VIEWS[lock ? "prochaine" : key || (family === "large" || family === "extraLarge" ? "mois" : "prochaine")];
   const size = sizeOf(family);
   widget.refreshAfterDate = new Date(Date.now() + 30 * MINUTE);
   const say = (value) => { if (lock) text(widget, value, 12, { color: Color.white(), lines: 3, scale: 0.7 }); else { widget.setPadding(12, 12, 12, 12); empty(widget, value); } return widget; };
@@ -485,8 +496,8 @@ async function build(family, parameter) {
     if (view.admin && !data.account.admin) return say("Ce widget est réservé aux administrateurs.");
     if (view.large && !["large", "extraLarge"].includes(family)) return say(`${view.title}\u00a0: choisissez la grande taille.`);
     if (family === "small" && view !== VIEWS.prochaine) return say(`${view.title}\u00a0: choisissez la taille moyenne ou grande.`);
-    const admin = data.account.admin, chosen = admin && driver ? data.drivers.find((d) => plain(d.name).includes(driver)) : null;
-    if (admin && driver && !chosen) return say(`Chauffeur inconnu\u00a0: ${driver}.`);
+    const admin = data.account.admin, chosen = admin && driver ? data.drivers.find((d) => plain(d.name).replace(/’/g, "'").includes(driver)) : null;
+    if (admin && driver && !chosen) return say(`Chauffeur inconnu\u00a0: ${driver}. Dans Parameter, écrivez par exemple «\u00a0mois\u00a0» ou «\u00a0mois Exemple\u00a0».`);
     const missions = chosen ? data.missions.filter((m) => m.driver_id === chosen.id) : data.missions;
     widget.url = SITE + "/planning/";
     view.draw(widget, { data, admin, driver: chosen, several: admin && !chosen, missions }, size, family);
