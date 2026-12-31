@@ -79,9 +79,9 @@ async function load(force) {
   } catch (e) { console.log(`Missions : ${e}`); }
 }
 
-/** Nouvelle version du script, une fois par jour. Elle sert à partir du prochain passage. */
-async function update() {
-  if (!store.data || Date.now() - store.checked < 20 * HOUR) return;
+/** Nouvelle version du script, une fois par jour, ou dès qu'on l'ouvre à la main. Elle sert à partir du prochain passage. */
+async function update(now) {
+  if (!store.data || (!now && Date.now() - store.checked < 20 * HOUR)) return;
   try {
     const code = await ask("/appli/widget-iphone.js");
     const version = /^const VERSION = "([0-9a-f]{10})";$/m.exec(code);
@@ -154,17 +154,71 @@ function ink(hex) {
 }
 
 /** Largeur approchée d'un texte gras : un script ne peut pas la mesurer. */
-const wide = (value, size) => [...value].reduce((sum, c) => sum + (/[ .,:;'!|ijltfI1()]/.test(c) ? 0.33 : /[mwMW]/.test(c) ? 0.9 : /[A-Z0-9&]/.test(c) ? 0.67 : 0.57), 0) * size;
+const wide = (value, size) => [...value].reduce((sum, c) => sum + (/[ .,:;'!|ijltfI1()]/.test(c) ? 0.33 : /[mwMW…]/.test(c) ? 0.9 : /[A-Z0-9&]/.test(c) ? 0.67 : 0.57), 0) * size;
 
+/** Découpe un texte en lignes de `room` points au plus ; la dernière finit par « … » s'il en reste. */
+function fold(value, size, room, lines) {
+  const rows = [];
+  let rest = value.split(" ");
+  while (rest.length && rows.length < lines - 1) {
+    let n = 1;
+    while (n < rest.length && wide(rest.slice(0, n + 1).join(" "), size) <= room) n++;
+    rows.push(rest.splice(0, n).join(" "));
+  }
+  if (!rest.length) return rows;
+  const last = [...rest.join(" ")];
+  if (wide(last, size) <= room) return [...rows, last.join("")];
+  while (last.length && wide([...last, "…"], size) > room) last.pop();
+  return [...rows, last.join("").trimEnd() + "…"];
+}
+
+// iOS donne peu de mémoire à un widget et le laisse blanc s'il en manque. Dans les calendriers, chaque mission et chaque
+// numéro est donc une petite image, au lieu d'un bloc, d'un texte et d'espaces ; la même sert à toutes les missions semblables.
+const pictures = {};
+function picture(parent, w, h, url, name, draw) {
+  [w, h] = [w, h].map((n) => Math.floor(n * 3) / 3);          // des pixels entiers : bords nets
+  const key = [w, h, ...name].join("|");
+  if (!pictures[key]) {
+    const ctx = new DrawContext();
+    ctx.size = new Size(w, h);
+    ctx.opaque = false;
+    ctx.respectScreenScale = true;
+    draw(ctx);
+    pictures[key] = ctx.getImage();
+  }
+  const shown = parent.addImage(pictures[key]);
+  shown.imageSize = new Size(w, h);
+  if (url) shown.url = link(url);
+  return shown;
+}
+
+const LINE = 1.2;                                             // hauteur d'une ligne, pour une police de 1
+
+/** Texte court en gras, centré. Dessiné en noir puis teinté : sa couleur suit le thème, ce qu'une image ne sait pas faire. */
+function stamp(parent, value, w, h, size, color, url) {
+  picture(parent, w, h, url, ["texte", value, size], (ctx) => {
+    ctx.setFont(Font.boldSystemFont(size));
+    ctx.setTextColor(new Color("#000000"));
+    ctx.setTextAlignedCenter();
+    ctx.drawTextInRect(String(value), new Rect(0, (h - size * LINE) / 2, w, size * LINE + 1));
+  }).tintColor = color;
+}
+
+/** Une mission, à la couleur de son chauffeur. Un appui ouvre sa fiche. */
 function chip(parent, mission, value, w, h, size, lines = 1) {
-  const s = box(parent, w, h, { url: mission.url });
-  s.backgroundColor = new Color(mission.color);
-  s.cornerRadius = 3;
-  s.setPadding(0, 2.5, 0, 1.5);
-  // Sur plusieurs lignes, le mot le plus long doit tenir : iOS le couperait en deux.
-  if (lines > 1) size *= Math.max(0.75, Math.min(1, (w - 6) / wide(value.split(" ").reduce((a, b) => (wide(b, 1) > wide(a, 1) ? b : a)), size)));
-  text(s, value, size, { bold: true, color: ink(mission.color), scale: 0.85, lines });
-  s.addSpacer(0);
+  const room = w - 4, longest = lines > 1 ? Math.max(...value.split(" ").map((word) => wide(word, size))) : wide(value, size);
+  size *= Math.max(lines > 1 ? 0.75 : 0.85, Math.min(1, room / longest));
+  picture(parent, w, h, mission.url, ["mission", mission.color, value, lines], (ctx) => {
+    const shape = new Path(), rows = fold(value, size, room + 0.1, lines), top = (h - rows.length * size * LINE) / 2;
+    shape.addRoundedRect(new Rect(0, 0, ctx.size.width, ctx.size.height), 3, 3);
+    ctx.addPath(shape);
+    ctx.setFillColor(new Color(mission.color));
+    ctx.fillPath();
+    ctx.setFont(Font.boldSystemFont(size));
+    ctx.setTextColor(ink(mission.color));
+    // Bien plus large que l'image : un texte mal mesuré est coupé au bord, jamais renvoyé à la ligne.
+    rows.forEach((row, i) => ctx.drawTextInRect(row, new Rect(2.5, top + i * size * LINE, w * 3, size * LINE + 1)));
+  });
 }
 
 function header(widget, value, scene, w) {
@@ -200,41 +254,36 @@ function month(widget, scene, [w, h]) {
   widget.url = link(planningUrl("mois", TODAY, scene));
   header(widget, capital(words(first, { month: "long", year: "numeric" })), scene, inner);
   const names = box(widget, inner, 15);
-  DAYS.forEach((name, i) => {
-    const cell = box(names, col, 15);
-    cell.addSpacer(); text(cell, name, 9.5, { bold: true, color: i === 6 ? COLORS.accent : COLORS.muted }); cell.addSpacer();
-  });
+  DAYS.forEach((name, i) => stamp(names, name, col, 15, 9.5, i === 6 ? COLORS.accent : COLORS.muted));
   for (let r = 0; r < weeks; r++) {
     rule(widget, inner);
     const week = box(widget, inner, row);
     for (let i = 0; i < 7; i++) {
       const day = add(monday, r * 7 + i), missions = scene.missions.filter((m) => m.date === day);
-      const url = `${planningUrl("mois", day, scene)}&jour=1`;
-      const cell = box(week, col, row, { vertical: true, url: missions.length ? null : url });
+      const url = missions.length ? `${planningUrl("mois", day, scene)}&jour=1` : null;
+      const cell = box(week, col, row, { vertical: true });
       cell.setPadding(1, 1, 0, 1);
-      const top = box(cell, col - 2, 13, { url: missions.length ? url : null });
-      top.addSpacer();
-      const badge = box(top, 18, 13);
-      if (day === TODAY) { badge.backgroundColor = COLORS.text; badge.cornerRadius = 6; }
-      badge.addSpacer(0);
-      text(badge, Number(day.slice(8)), 9.5, { bold: true, scale: 0.8, color: day === TODAY ? COLORS.card : day.slice(0, 7) !== TODAY.slice(0, 7) ? COLORS.faint : i === 6 ? COLORS.accent : COLORS.text });
-      badge.addSpacer(0);
-      top.addSpacer();
+      cell.spacing = 1;
+      const number = Number(day.slice(8));
+      if (day === TODAY) {
+        const top = box(cell, col - 2, 13, { url });
+        top.addSpacer();
+        const badge = box(top, 18, 13);
+        badge.backgroundColor = COLORS.text; badge.cornerRadius = 6;
+        stamp(badge, number, 18, 13, 9.5, COLORS.card);
+        top.addSpacer();
+      } else stamp(cell, number, col - 2, 13, 9.5, day.slice(0, 7) !== TODAY.slice(0, 7) ? COLORS.faint : i === 6 ? COLORS.accent : COLORS.text, url);
       // Sur deux lignes chacune si elles tiennent toutes ainsi, sinon sur une ; puis « +2 ».
-      const room = row - 15, need = (m) => (wide(label(m), size) > col - 7 ? 2 : 1), tall = (lines) => lines * line + 1.5;
+      const room = row - 15, need = (m) => (label(m).includes(" ") && wide(label(m), size) > col - 6 ? 2 : 1), tall = (lines) => lines * line + 1.5;
       const both = missions.reduce((sum, m) => sum + tall(need(m)) + 1, 0) <= room;
       let shown = missions.length;
       const used = (n) => missions.slice(0, n).reduce((sum, m) => sum + tall(both ? need(m) : 1) + 1, 0);
       while (shown > 0 && used(shown) + (shown < missions.length ? 9 : 0) > room) shown--;
       for (const m of missions.slice(0, shown)) {
         const lines = both ? need(m) : 1;
-        cell.addSpacer(1);
         chip(cell, m, label(m), col - 2, tall(lines), size, lines);
       }
-      if (shown < missions.length) {
-        const more = box(cell, col - 2, 9, { url });
-        more.addSpacer(); text(more, `+${missions.length - shown}`, 8, { bold: true, color: COLORS.muted }); more.addSpacer();
-      }
+      if (shown < missions.length) stamp(cell, `+${missions.length - shown}`, col - 2, 9, 7.5, COLORS.muted, url);
       cell.addSpacer();
     }
   }
@@ -537,9 +586,10 @@ async function menu() {
   await (family === "large" ? widget.presentLarge() : widget.presentMedium());
 }
 
-if (config.runsInWidget || config.runsInAccessoryWidget) Script.setWidget(await build(config.widgetFamily || "medium", args.widgetParameter || ""));
+const placed = config.runsInWidget || config.runsInAccessoryWidget;
+if (placed) Script.setWidget(await build(config.widgetFamily || "medium", args.widgetParameter || ""));
 else if (args.queryParameters && args.queryParameters.vol) await askFlight();
 else await menu();
-await update();
+await update(!placed);
 Script.complete();
 // fin
